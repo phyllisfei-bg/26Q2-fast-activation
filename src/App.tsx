@@ -9,6 +9,7 @@ import { WalletDetailPage }   from './pages/WalletDetailPage';
 import { GoAccountPage }      from './pages/GoAccountPage';
 import { DestinationsPage }   from './pages/DestinationsPage';
 import { MembersRolesPage }   from './pages/MembersRolesPage';
+import { ScreeningConfigPage } from './pages/ScreeningConfigPage';
 import { InviteMemberFlow }   from './flows/InviteMemberFlow';
 import type { InvitePayload } from './flows/InviteMemberFlow';
 import { useMembersRoles }    from './hooks/useMembersRoles';
@@ -27,14 +28,15 @@ import type { TaskId, UserRole, WalletInfo } from './types';
 import { ACTION_CATALOG } from './types';
 
 type ActiveFlow = 'none' | 'wallet-creation';
-type TopPage = 'dashboard' | 'kyb' | 'kyc' | 'destinations' | 'roles' | 'flow' | 'trade';
-type SecuritySubPage = 'policies' | 'destinations' | 'activity-log' | 'roles';
+type TopPage = 'dashboard' | 'kyb' | 'kyc' | 'destinations' | 'screening' | 'roles' | 'flow' | 'trade';
+type SecuritySubPage = 'policies' | 'destinations' | 'screening' | 'activity-log' | 'roles';
 
 function getTopPage(): TopPage {
   const h = window.location.hash;
   if (h === '#kyb') return 'kyb';
   if (h.startsWith('#kyc')) return 'kyc';
   if (h === '#destinations') return 'destinations';
+  if (h === '#screening') return 'screening';
   if (h === '#roles') return 'roles';
   if (h === '#flow') return 'flow';
   if (h === '#trade') return 'trade';
@@ -259,6 +261,21 @@ export default function App() {
       <SearchPopover open={searchOpen} onClose={() => setSearchOpen(false)} onOpenChat={openChatWithPrompt} />
     </div>
   );
+  if (topPage === 'screening') return (
+    <div className="app">
+      <Sidebar
+        activeItem="security"
+        activeSecurity="screening"
+        onSearchOpen={() => setSearchOpen(true)}
+        onNavigate={(item) => { if (item === 'home') navigateTo('dashboard'); if (item === 'trade') navigateTo('trade'); }}
+        onNavigateSecurity={(sub) => { if (sub === 'destinations') { navigateTo('destinations'); } else if (sub === 'roles') { goToRoles('screening'); } else if (sub !== 'screening') { navigateTo('dashboard'); } }}
+      />
+      <div className="workspace">
+        <ScreeningConfigPage isLight={isLight} onThemeToggle={toggle} />
+      </div>
+      <SearchPopover open={searchOpen} onClose={() => setSearchOpen(false)} onOpenChat={openChatWithPrompt} />
+    </div>
+  );
   if (topPage === 'roles') {
     if (inviteOpen) {
       return (
@@ -301,6 +318,7 @@ export default function App() {
           onNavigate={(item) => { setSecurityPage(null); if (item === 'home') handleBackToDashboard(); if (item === 'trade') navigateTo('trade'); }}
           onNavigateSecurity={(sub) => {
             if (sub === 'destinations') { navigateTo('destinations'); }
+            else if (sub === 'screening') { navigateTo('screening'); }
             else if (sub === 'roles') { goToRoles('dashboard'); }
             else setSecurityPage(sub);
           }}

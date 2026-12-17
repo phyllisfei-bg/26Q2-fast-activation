@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import ReactDOM from 'react-dom';
 
-type SecuritySubPage = 'policies' | 'destinations' | 'activity-log' | 'roles';
+type SecuritySubPage = 'policies' | 'destinations' | 'screening' | 'activity-log' | 'roles';
 type MoreMenu = 'liquidity' | 'security';
 
 /* Official BitGo shield logo (public/bitgo-logo.svg), inlined for crisp rendering. */
@@ -69,6 +69,8 @@ const SECURITY_ITEMS: FlyoutItem[] = [
   },
   // Map pin with route tail — "whitelisted destination"
   { id: 'destinations', label: 'Whitelist Destinations', icon: g(<><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0z"/><circle cx="12" cy="10" r="3"/></>) },
+  // Magnifier over shield — "transaction screening"
+  { id: 'screening', label: 'KYT Screening', icon: g(<><path d="M12 22s7-3.5 7-9V5l-7-3-7 3v8c0 5.5 7 9 7 9z"/><circle cx="11" cy="10" r="2.4"/><line x1="12.9" y1="11.9" x2="15" y2="14"/></>) },
   // Building — organization roles & permissions
   { id: 'roles', label: 'Roles & Permissions', icon: g(<><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M9 22v-4h6v4"/><path d="M8 6h.01M12 6h.01M16 6h.01M8 10h.01M12 10h.01M16 10h.01M8 14h.01M12 14h.01M16 14h.01"/></>) },
   // Clock — activity log
