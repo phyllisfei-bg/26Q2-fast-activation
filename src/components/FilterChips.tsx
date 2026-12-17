@@ -10,6 +10,9 @@ export interface FilterDef {
   options?: string[];
   /** Option shown as selected on first render. */
   defaultValue?: string;
+  /** Controlled selection: a string shows that option as selected, `null` shows none.
+   *  Leave undefined to keep the chip self-managed. */
+  value?: string | null;
   /** Called when an option is picked. */
   onSelect?: (option: string) => void;
 }
@@ -45,7 +48,7 @@ export const FilterChips: React.FC<{ filters: Filter[] }> = ({ filters }) => {
     <div className="filter-chips" ref={rootRef}>
       {filters.map((f, i) => {
         const def: FilterDef = typeof f === 'string' ? { label: f } : f;
-        const sel = selected[i];
+        const sel = def.value !== undefined ? (def.value ?? undefined) : selected[i];
         const active = openIdx === i || !!sel;
         return (
           <div key={def.label} className="filter-chip-wrap">

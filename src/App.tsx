@@ -1,5 +1,6 @@
 import React, { useRef, useState, useEffect } from 'react';
 import { Sidebar }            from './components/Sidebar';
+import { HoldingsPage }       from './pages/HoldingsPage';
 import { Snackbar } from './components/Snackbar';
 import type { SnackbarHandle } from './components/Snackbar';
 import { RoleSwitcher }       from './components/RoleSwitcher';
@@ -32,7 +33,7 @@ import type { TaskId, UserRole, WalletInfo, PolicyDraft } from './types';
 import { ACTION_CATALOG } from './types';
 
 type ActiveFlow = 'none' | 'wallet-creation';
-type TopPage = 'dashboard' | 'kyb' | 'kyc' | 'destinations' | 'policies' | 'roles' | 'flow' | 'trade';
+type TopPage = 'dashboard' | 'kyb' | 'kyc' | 'destinations' | 'policies' | 'roles' | 'flow' | 'trade' | 'wallets' | 'link-accounts';
 type SecuritySubPage = 'policies' | 'destinations' | 'activity-log' | 'roles';
 
 function getTopPage(): TopPage {
@@ -44,6 +45,8 @@ function getTopPage(): TopPage {
   if (h === '#roles') return 'roles';
   if (h === '#flow') return 'flow';
   if (h === '#trade') return 'trade';
+  if (h === '#wallets') return 'wallets';
+  if (h === '#link-accounts') return 'link-accounts';
   return 'dashboard';
 }
 
@@ -98,6 +101,7 @@ export default function App() {
   const [drawerPolicy,      setDrawerPolicy]      = React.useState<PolicyDraft | null>(null);
   const [consolidateReq,    setConsolidateReq]    = React.useState<{ mode: 'manual' | 'auto'; ver: number } | null>(null);
   const [consolidateDone,   setConsolidateDone]   = React.useState<{ mode: 'manual' | 'auto'; ver: number } | null>(null);
+  const [gsDismissed,       setGsDismissed]       = React.useState(false);
   const [chatOpen,          setChatOpen]          = React.useState(false);
   const [searchOpen,        setSearchOpen]        = React.useState(false);
   const [chatInitialPrompt, setChatInitialPrompt] = React.useState<string | null>(null);
@@ -269,6 +273,20 @@ export default function App() {
       <SearchPopover open={searchOpen} onClose={() => setSearchOpen(false)} onOpenChat={openChatWithPrompt} />
     </div>
   );
+  if (topPage === 'wallets' || topPage === 'link-accounts') return (
+    <div className="app">
+      <Sidebar
+        activeItem="home"
+        onSearchOpen={() => setSearchOpen(true)}
+        onNavigate={(item) => { if (item === 'home') navigateTo('dashboard'); if (item === 'trade') navigateTo('trade'); }}
+        onNavigateSecurity={(sub) => { if (sub === 'roles') { goToRoles('dashboard'); } else if (sub === 'policies') { navigateTo('policies'); } else if (sub === 'destinations') { navigateTo('destinations'); } else { navigateTo('dashboard'); } }}
+      />
+      <div className="workspace">
+        <HoldingsPage kind={topPage} isLight={isLight} onThemeToggle={toggle} onChatOpen={() => setChatOpen(true)} />
+      </div>
+      <SearchPopover open={searchOpen} onClose={() => setSearchOpen(false)} onOpenChat={openChatWithPrompt} />
+    </div>
+  );
   if (topPage === 'destinations') return (
     <div className="app">
       <Sidebar
@@ -363,6 +381,8 @@ export default function App() {
               doneTasks={done}
               allDone={allDone}
               onGsLaunch={handleGsLaunch}
+              gsDismissed={gsDismissed}
+              onGsDismiss={() => setGsDismissed(true)}
               onOrderPlaced={(msg) => snackRef.current?.show(msg, false, undefined, {
                 label: 'View Advanced Trading',
                 onClick: () => navigateTo('trade'),
@@ -441,7 +461,7 @@ export default function App() {
       <SearchPopover open={searchOpen} onClose={() => setSearchOpen(false)} onOpenChat={openChatWithPrompt} />
 
       <Snackbar ref={snackRef} onBackToDashboard={handleBackToDashboard} />
-      <RoleSwitcher roles={roles} onChange={setRoles} enterpriseState={enterpriseState} onEnterpriseStateChange={setEnterpriseState} />
+      {!gsDismissed && <RoleSwitcher roles={roles} onChange={setRoles} enterpriseState={enterpriseState} onEnterpriseStateChange={setEnterpriseState} />}
     </>
   );
 }
