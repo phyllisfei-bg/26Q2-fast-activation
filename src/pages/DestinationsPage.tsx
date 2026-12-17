@@ -223,6 +223,7 @@ const CoinIcon: React.FC<{ coin: string; color: string; bg: string }> = ({ coin,
 interface Props {
   isLight: boolean;
   onThemeToggle: () => void;
+  onChatOpen?: () => void;
   consolidate?: { mode: 'manual' | 'auto'; ver: number } | null;   // request from the AI chat
   onConsolidateComplete?: (mode: 'manual' | 'auto') => void;        // fired when consolidation finishes
 }
@@ -233,7 +234,7 @@ const TH = 'px-4 py-3 text-left text-[12px] font-semibold uppercase tracking-[0.
 // Sticky header — pins just below the sticky filter row (h-14 = 56px) while rows scroll.
 const STICKY_TH = 'sticky top-14 z-10';
 
-export const DestinationsPage: React.FC<Props> = ({ isLight, onThemeToggle, consolidate, onConsolidateComplete }) => {
+export const DestinationsPage: React.FC<Props> = ({ isLight, onThemeToggle, onChatOpen, consolidate, onConsolidateComplete }) => {
   const [autoMode, setAutoMode] = useState(false);   // AI-driven hands-off consolidation
   const modeRef = useRef<'manual' | 'auto'>('manual');           // mode of the current consolidation run
   const completeCbRef = useRef(onConsolidateComplete);
@@ -265,7 +266,7 @@ export const DestinationsPage: React.FC<Props> = ({ isLight, onThemeToggle, cons
   // then store viewport-relative coords for the fixed-position modal.
   useEffect(() => {
     if (!consolidating || consolPhase !== 'idle') return;
-    const raf = requestAnimationFrame(() => {
+    const timer = setTimeout(() => {
       if (!lastActiveRowRef.current || !contentRef.current) return;
       const container = contentRef.current;
       const containerRect = container.getBoundingClientRect();
@@ -273,16 +274,12 @@ export const DestinationsPage: React.FC<Props> = ({ isLight, onThemeToggle, cons
       const TOP_PAD = 24;
       const BOTTOM_PAD = 48;
 
-      // Row's absolute bottom offset within the scrollable container
-      const rowOffsetBottom =
-        lastActiveRowRef.current.getBoundingClientRect().bottom -
-        containerRect.top +
-        container.scrollTop;
-
-      // Minimum scrollTop that fits row + modal inside the container
-      const minScrollTop = rowOffsetBottom + MODAL_HEIGHT + BOTTOM_PAD - container.clientHeight;
-      if (minScrollTop > container.scrollTop) {
-        container.scrollTop = minScrollTop;
+      // Scroll so the group's first row sits directly under the sticky filter row + header.
+      const firstRow = container.querySelector<HTMLElement>('tr.dest-row[data-active="true"]');
+      const head = container.querySelector<HTMLElement>('thead');
+      const stickyOffset = 56 + (head?.offsetHeight ?? 0);   // filter row (h-14) + table header
+      if (firstRow) {
+        container.scrollTop += firstRow.getBoundingClientRect().top - (containerRect.top + stickyOffset);
       }
 
       // Re-measure (instant scroll already applied) → store fixed coords
@@ -295,8 +292,8 @@ export const DestinationsPage: React.FC<Props> = ({ isLight, onThemeToggle, cons
         left: updatedRow.left,
         width: updatedRow.width,
       });
-    });
-    return () => cancelAnimationFrame(raf);
+    }, 0);
+    return () => clearTimeout(timer);
   }, [groupIdx, consolidating, consolPhase]);
 
   const currentGroup = consolidating ? MULTI_LABEL_GROUPS[groupIdx] : null;
@@ -485,9 +482,9 @@ export const DestinationsPage: React.FC<Props> = ({ isLight, onThemeToggle, cons
 
   return (
     <div className="flex flex-col h-full overflow-hidden bg-[var(--color-level1)]">
-      <Topbar isLight={isLight} onThemeToggle={onThemeToggle} />
+      <Topbar isLight={isLight} onThemeToggle={onThemeToggle} onChatOpen={onChatOpen} />
 
-      <div className="flex-1 overflow-y-auto px-7 pb-7" ref={contentRef}>
+      <div className="flex-1 overflow-y-auto px-7 pb-7" ref={contentRef} style={consolidating ? { paddingBottom: '70vh' } : undefined}>
         {/* Page header */}
         <div className={`flex items-start justify-between mb-6 pt-7${consolidating ? ' opacity-40 pointer-events-none' : ''}`}>
           <div>
@@ -529,7 +526,9 @@ export const DestinationsPage: React.FC<Props> = ({ isLight, onThemeToggle, cons
         )}
 
         {/* Filter chips + search row — sticky while rows scroll */}
-        <div className={`sticky top-0 z-20 bg-[var(--color-level1)] flex items-center justify-between gap-4 h-14${consolidating ? ' opacity-40 pointer-events-none' : ''}`}>
+        {/* Outer stays opaque so scrolling rows never show through; only the content dims. */}
+        <div className="sticky top-0 z-20 bg-[var(--color-level1)] h-14">
+        <div className={`flex items-center justify-between gap-4 h-full${consolidating ? ' opacity-40 pointer-events-none' : ''}`}>
           <FilterChips filters={[{ label: 'Type', options: ['Addresses', 'Wallets', 'Enterprise Whitelist'] }, 'Network', 'Scope', 'Status']} />
           <div className="dest-search-wrap flex items-center gap-2 h-9 px-4 rounded-full bg-white min-w-[180px] shrink-0" style={{ border: '1px solid #E5E7EB' }}>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="text-[var(--color-text-muted)] shrink-0">
@@ -544,11 +543,12 @@ export const DestinationsPage: React.FC<Props> = ({ isLight, onThemeToggle, cons
             />
           </div>
         </div>
+        </div>
 
         {/* Table */}
         <div className="rounded-xl border border-[var(--color-border)]">
           <table className="dest-cols w-full table-fixed border-separate border-spacing-0">
-            <thead className={consolidating ? 'opacity-40' : ''}>
+            <thead className={consolidating ? '[&_th]:text-[color-mix(in_srgb,var(--color-text-secondary),transparent_60%)]' : ''}>
               <tr>
                 <th className={`${TH} ${STICKY_TH} rounded-l-[11px]`}>Destination</th>
                 <th className={`${TH} ${STICKY_TH}`}>Network</th>
@@ -575,6 +575,7 @@ export const DestinationsPage: React.FC<Props> = ({ isLight, onThemeToggle, cons
                   <tr
                     key={d.id}
                     className={rowClass}
+                    data-active={isActive || undefined}
                     ref={isLastActive ? (el) => { lastActiveRowRef.current = el; } : undefined}
                     onMouseEnter={() => setHoveredId(d.id)}
                     onMouseLeave={() => setHoveredId(null)}

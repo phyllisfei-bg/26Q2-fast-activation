@@ -26,20 +26,23 @@ const CheckIcon = () => (
   </svg>
 );
 
+// Secondary text under a role name: its type (Default / Custom).
 function roleMeta(r: Role): string {
-  return r.kind === 'Custom'
-    ? `${r.enterpriseAccess.enterprises} • ${r.enterpriseAccess.wallets}`
-    : r.description;
+  return r.kind;
 }
+
+/** Drives the modal on the user's behalf (AI chat): pick roles, Assign, optionally Save Changes. */
+export interface AssignScript { roleIds: string[]; autoSave: boolean; ver: number }
 
 interface Props {
   member: Member | null;
+  script?: AssignScript | null;
   api: MembersRolesApi;
   onClose: () => void;
   onSaved: (msg: string) => void;
 }
 
-export const ManageRolesModal: React.FC<Props> = ({ member, api, onClose, onSaved }) => {
+export const ManageRolesModal: React.FC<Props> = ({ member, script, api, onClose, onSaved }) => {
   const [stagedRemovals, setStagedRemovals] = useState<string[]>([]);
   const [stagedAdditions, setStagedAdditions] = useState<string[]>([]);
   const [selected, setSelected] = useState<string[]>([]);   // chosen in search, before "Assign"
@@ -51,6 +54,26 @@ export const ManageRolesModal: React.FC<Props> = ({ member, api, onClose, onSave
   useEffect(() => {
     setStagedRemovals([]); setStagedAdditions([]); setSelected([]); setQuery(''); setFocused(false);
   }, [member?.id]);
+
+  const saveRef = useRef<() => void>(() => {});
+
+  // Scripted run: open the dropdown, select each role, press Assign, then (auto) Save Changes.
+  useEffect(() => {
+    if (!script || !member) return;
+    let cancelled = false;
+    const at = (ms: number, fn: () => void) => { setTimeout(() => { if (!cancelled) fn(); }, ms); };
+    const ids = script.roleIds;
+    at(800, () => setFocused(true));
+    ids.forEach((id, i) => at(1500 + i * 900, () => setSelected(p => (p.includes(id) ? p : [...p, id]))));
+    const assignAt = 1500 + ids.length * 900 + 500;
+    at(assignAt, () => {
+      setStagedAdditions(p => [...p, ...ids.filter(id => !p.includes(id) && !member.roleIds.includes(id))]);
+      setSelected([]); setQuery(''); setFocused(false);
+    });
+    if (script.autoSave) at(assignAt + 1400, () => saveRef.current());
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [script?.ver, member?.id]);
 
   // Close the search dropdown on outside click.
   useEffect(() => {
@@ -96,6 +119,8 @@ export const ManageRolesModal: React.FC<Props> = ({ member, api, onClose, onSave
     onClose();
   };
 
+  saveRef.current = save;
+
   return (
     <div className="wf-overlay open" onClick={onClose}>
       <div className="mr-rm-modal" onClick={e => e.stopPropagation()}>
@@ -121,6 +146,7 @@ export const ManageRolesModal: React.FC<Props> = ({ member, api, onClose, onSave
         {/* Search + Assign */}
         <div className="mr-rm-search-row">
           <SearchField
+            multi
             wrapRef={searchWrapRef}
             value={query}
             onChange={setQuery}
@@ -149,7 +175,6 @@ export const ManageRolesModal: React.FC<Props> = ({ member, api, onClose, onSave
                       <div className="mr-rm-role-main">
                         <div className="mr-rm-role-title">
                           <span className="mr-rm-role-name">{r.name}</span>
-                          <Badge tone="neutral">{r.kind}</Badge>
                         </div>
                         <div className="mr-rm-role-meta">{roleMeta(r)}</div>
                       </div>
@@ -184,8 +209,7 @@ export const ManageRolesModal: React.FC<Props> = ({ member, api, onClose, onSave
                 <div className="mr-rm-role-main">
                   <div className="mr-rm-role-title">
                     <span className="mr-rm-role-name">{r.name}</span>
-                    <Badge tone="neutral">{r.kind}</Badge>
-                    {added && !removed && <Badge tone="brand">Added</Badge>}
+                    {added && !removed && <Badge tone="brand">Newly added</Badge>}
                   </div>
                   <div className="mr-rm-role-meta">{roleMeta(r)}</div>
                 </div>

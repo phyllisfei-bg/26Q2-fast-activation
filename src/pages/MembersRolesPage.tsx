@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { Topbar } from '../components/Topbar';
 import { Snackbar } from '../components/Snackbar';
 import type { SnackbarHandle } from '../components/Snackbar';
@@ -9,6 +9,7 @@ import { RolesTable } from '../components/membersRoles/RolesTable';
 import { MemberDrawer } from '../components/membersRoles/MemberDrawer';
 import { RoleDrawer } from '../components/membersRoles/RoleDrawer';
 import { ManageRolesModal } from '../components/membersRoles/ManageRolesModal';
+import type { AssignScript } from '../components/membersRoles/ManageRolesModal';
 import { ManageMembersModal } from '../components/membersRoles/ManageMembersModal';
 import { SearchField } from '../components/SearchField';
 import { FilterChips } from '../components/FilterChips';
@@ -21,9 +22,13 @@ interface Props {
   api: MembersRolesApi;
   onInviteMember: () => void;
   tab?: Tab;
+  onChatOpen?: () => void;
+  /** Role assignment requested by the AI chat: the page types the email, opens Manage Roles and runs the modal. */
+  assign?: { email: string; roleIds: string[]; mode: 'manual' | 'auto'; ver: number } | null;
+  onAssignComplete?: () => void;   // automatic assignment saved
 }
 
-export const MembersRolesPage: React.FC<Props> = ({ isLight, onThemeToggle, api, onInviteMember, tab: tabProp }) => {
+export const MembersRolesPage: React.FC<Props> = ({ isLight, onThemeToggle, api, onInviteMember, tab: tabProp, onChatOpen, assign, onAssignComplete }) => {
   const [tabState] = useState<Tab>('members');
   const tab = tabProp ?? tabState;
   const [search, setSearch] = useState('');
@@ -31,7 +36,27 @@ export const MembersRolesPage: React.FC<Props> = ({ isLight, onThemeToggle, api,
   const [selectedRole, setSelectedRole] = useState<Role | null>(null);
   const [manageMember, setManageMember] = useState<Member | null>(null);
   const [manageMembersRole, setManageMembersRole] = useState<Role | null>(null);
+  const [script, setScript] = useState<AssignScript | null>(null);
   const snackRef = useRef<SnackbarHandle>(null);
+  const membersRef = useRef(api.members); membersRef.current = api.members;
+
+  // AI chat → open Manage Roles for the member by email and run the scripted assignment.
+  useEffect(() => {
+    if (!assign) return;
+    let cancelled = false;
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    setManageMember(null); setScript(null);
+    // The table stays untouched (no search/filter): open Manage Roles straight for the member.
+    timers.push(setTimeout(() => {
+      if (cancelled) return;
+      const m = membersRef.current.find(x => x.email === assign.email);
+      if (!m) return;
+      setScript({ roleIds: assign.roleIds, autoSave: assign.mode === 'auto', ver: assign.ver });
+      setManageMember(m);
+    }, 700));
+    return () => { cancelled = true; timers.forEach(clearTimeout); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [assign?.ver]);
 
   const q = search.trim().toLowerCase();
   const members = api.members.filter(m =>
@@ -47,7 +72,7 @@ export const MembersRolesPage: React.FC<Props> = ({ isLight, onThemeToggle, api,
 
   return (
     <div className="flex flex-col h-full overflow-hidden bg-[var(--color-level1)]">
-      <Topbar isLight={isLight} onThemeToggle={onThemeToggle} admin />
+      <Topbar isLight={isLight} onThemeToggle={onThemeToggle} onChatOpen={onChatOpen} admin />
 
       <div className="flex-1 overflow-y-auto px-7 pb-7">
         {/* Page header */}
@@ -129,9 +154,14 @@ export const MembersRolesPage: React.FC<Props> = ({ isLight, onThemeToggle, api,
 
       <ManageRolesModal
         member={manageMember}
+        script={script}
         api={api}
-        onClose={() => setManageMember(null)}
-        onSaved={(msg) => snackRef.current?.show(msg, false)}
+        onClose={() => { setManageMember(null); setScript(null); }}
+        onSaved={(msg) => {
+          // Automatic run → confirmation lands in the AI chat; otherwise the page snackbar.
+          if (script?.autoSave) onAssignComplete?.();
+          else snackRef.current?.show(msg, false);
+        }}
       />
       <ManageMembersModal
         role={manageMembersRole}

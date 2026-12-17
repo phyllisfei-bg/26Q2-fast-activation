@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import type { AIResponse as AIResponseData, Block, Span, ThoughtStep } from './aiChatResponses';
+import type { AIResponse as AIResponseData, AssignTarget, Block, Span, ThoughtStep } from './aiChatResponses';
 import { isInteractive } from './aiChatResponses';
 import type { PolicyDraft } from '../types';
 import { AiStar } from './AiShield';
@@ -549,6 +549,9 @@ const QuickReplies: React.FC<{ block: Extract<Block, { kind: 'quickReplies' }>; 
   </div>
 );
 
+// Pause between the last line (response or thought) and its decision card appearing.
+const CARD_DELAY_MS = 400;
+
 // A decision action lifted to a pinned card above the composer (see AIChatPanel).
 export interface PinnedAction {
   key: string;
@@ -571,8 +574,10 @@ const ApprovalGate: React.FC<{
   onConsolidate?: (mode: 'manual' | 'auto') => void;
   onNotify?: (n: NoticePayload) => void;
   consolidateDoneVer?: number;     // increments when the page consolidation finishes
+  onAdminAction?: (effect: 'navigateAdmin' | 'assignManual' | 'assignAuto') => void;   // Admin Console role assignment
+  assignDoneVer?: number;          // increments when the automatic role assignment finishes
   onThought: (st: GateThought) => void;   // reports thought steps/state to the response's thought process
-}> = ({ block, active, onDone, onPinAction, onNavigateWhitelist, onConsolidate, onNotify, consolidateDoneVer, onThought }) => {
+}> = ({ block, active, onDone, onPinAction, onNavigateWhitelist, onConsolidate, onNotify, consolidateDoneVer, onAdminAction, assignDoneVer, onThought }) => {
   const reportRef = useRef(onThought); reportRef.current = onThought;
   const [phase, setPhase] = useState<'waiting' | 'approved' | 'denied'>('waiting');
   const [shownSteps, setShownSteps] = useState(0);
@@ -582,14 +587,18 @@ const ApprovalGate: React.FC<{
   const pinRef = useRef(onPinAction); pinRef.current = onPinAction;
   const navRef = useRef(onNavigateWhitelist); navRef.current = onNavigateWhitelist;
   const consRef = useRef(onConsolidate); consRef.current = onConsolidate;
+  const adminRef = useRef(onAdminAction); adminRef.current = onAdminAction;
   const chosenRef = useRef<string | undefined>(undefined);   // effect of the clicked button
   const baseVerRef = useRef<number | undefined>(undefined);
 
   // Does resolving this gate depend on external work (the page consolidation) finishing?
-  const awaitsCompletion = block.buttons.some(b => b.effect === 'consolidateManual' || b.effect === 'consolidateAuto');
+  const awaitsCompletion = block.buttons.some(b => b.effect === 'consolidateAuto' || b.effect === 'assignAuto');
+
+  // Which page-completion counter this gate waits on.
+  const doneVer = () => (chosenRef.current === 'assignAuto' ? assignDoneVer : consolidateDoneVer);
 
   const finish = () => {
-    if (chosenRef.current === 'consolidateAuto' && block.notify) notifyRef.current?.({ text: block.notify });
+    if ((chosenRef.current === 'consolidateAuto' || chosenRef.current === 'assignAuto') && block.notify) notifyRef.current?.({ text: block.notify });
     doneRef.current();
   };
 
@@ -600,6 +609,7 @@ const ApprovalGate: React.FC<{
     chosenRef.current = btn.effect;
     if (btn.effect === 'consolidateManual') consRef.current?.('manual');
     else if (btn.effect === 'consolidateAuto') consRef.current?.('auto');
+    else if (btn.effect === 'assignManual' || btn.effect === 'assignAuto') adminRef.current?.(btn.effect);
     setPhase('approved');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active]);
@@ -608,7 +618,8 @@ const ApprovalGate: React.FC<{
   useEffect(() => {
     if (!active || block.auto) return;
     if (phase !== 'waiting') { pinRef.current?.(null); return; }
-    pinRef.current?.({
+    // Brief beat after the last line before the decision card appears.
+    const t = setTimeout(() => pinRef.current?.({
       key: `gate-${block.title}`,
       title: block.title,
       subtext: block.subtext,
@@ -618,12 +629,14 @@ const ApprovalGate: React.FC<{
           if (btn.stop) { setPhase('denied'); return; }
           chosenRef.current = btn.effect;
           if (btn.effect === 'navigate') navRef.current?.();
+          else if (btn.effect === 'navigateAdmin') adminRef.current?.('navigateAdmin');
           else if (btn.effect === 'consolidateManual') consRef.current?.('manual');
           else if (btn.effect === 'consolidateAuto') consRef.current?.('auto');
           setPhase('approved');
         },
       })),
-    });
+    }), CARD_DELAY_MS);
+    return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, phase]);
 
@@ -639,7 +652,7 @@ const ApprovalGate: React.FC<{
       setShownSteps(n);
       if (n < block.approvedThought.length) { t = setTimeout(tick, 950); }
       else if (awaitsCompletion) {
-        t = setTimeout(() => { baseVerRef.current = consolidateDoneVer; setAwaiting(true); }, 400);
+        t = setTimeout(() => { baseVerRef.current = doneVer(); setAwaiting(true); }, 400);
       } else {
         t = setTimeout(finish, 800);
       }
@@ -652,12 +665,12 @@ const ApprovalGate: React.FC<{
   // While awaiting completion, resolve once the page bumps consolidateDoneVer.
   useEffect(() => {
     if (!awaiting) return;
-    if (consolidateDoneVer !== undefined && consolidateDoneVer !== baseVerRef.current) {
+    if (doneVer() !== undefined && doneVer() !== baseVerRef.current) {
       setAwaiting(false);
       finish();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [awaiting, consolidateDoneVer]);
+  }, [awaiting, consolidateDoneVer, assignDoneVer]);
 
   const streaming = phase === 'approved' && shownSteps < block.approvedThought.length;
   const thinking = !(block.auto && phase === 'waiting') && (phase === 'waiting' || streaming || awaiting);
@@ -716,9 +729,11 @@ export const AIResponse: React.FC<{
   onPreviewPolicy?: (p: PolicyDraft) => void; // Preview → product policy detail
   onConsolidate?: (mode: 'manual' | 'auto') => void; // whitelist consolidation
   onNavigateWhitelist?: () => void;           // approval gate → open the Whitelist page
+  onAdminAction?: (effect: 'navigateAdmin' | 'assignManual' | 'assignAuto', target?: AssignTarget) => void;
+  assignDoneVer?: number;
   onPinAction?: (a: PinnedAction | null) => void; // lift a decision action above the composer
   consolidateDoneVer?: number;                // page consolidation finished (version bump)
-}> = ({ data, showThought = true, interactive = true, onQuickReply, onNotify, onEditPolicy, onPreviewPolicy, onConsolidate, onNavigateWhitelist, onPinAction, consolidateDoneVer }) => {
+}> = ({ data, showThought = true, interactive = true, onQuickReply, onNotify, onEditPolicy, onPreviewPolicy, onConsolidate, onNavigateWhitelist, onAdminAction, assignDoneVer, onPinAction, consolidateDoneVer }) => {
   // In non-ideal (current) mode, drop the interactive blocks entirely.
   const blocks = interactive ? data.blocks : data.blocks.filter(b => !isInteractive(b.kind));
   const [done, setDone] = useState(0);            // count of fully-revealed blocks
@@ -734,12 +749,13 @@ export const AIResponse: React.FC<{
   useEffect(() => {
     const next = data.nextAction;
     if (!concluded || !interactive || !next) return;
-    pinRef.current?.({
+    const t = setTimeout(() => pinRef.current?.({
       key: `next-${next.title}`,
       title: next.title,
       subtext: next.subtext,
       buttons: next.buttons.map(b => ({ label: b.label, onClick: () => replyRef.current?.(b.prompt) })),
-    });
+    }), CARD_DELAY_MS);
+    return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [concluded]);
   return (
@@ -747,7 +763,7 @@ export const AIResponse: React.FC<{
       {showThought && <ThoughtProcess steps={thoughtSteps} external={hasGates} thinking={hasGates && gateList.some(g => g.thinking)} skeleton={gateList.some(g => g.skeleton)} />}
       {blocks.map((b, i) => {
         if (i > done) return null;                // not reached yet
-        if (b.kind === 'approvalGate') return <ApprovalGate key={i} block={b} active={i === done} onDone={advance} onPinAction={onPinAction} onNavigateWhitelist={onNavigateWhitelist} onConsolidate={onConsolidate} onNotify={onNotify} consolidateDoneVer={consolidateDoneVer} onThought={st => setGates(g => ({ ...g, [i]: st }))} />;
+        if (b.kind === 'approvalGate') return <ApprovalGate key={i} block={b} active={i === done} onDone={advance} onPinAction={onPinAction} onNavigateWhitelist={onNavigateWhitelist} onConsolidate={onConsolidate} onNotify={onNotify} consolidateDoneVer={consolidateDoneVer} onAdminAction={eff => onAdminAction?.(eff, data.assign)} assignDoneVer={assignDoneVer} onThought={st => setGates(g => ({ ...g, [i]: st }))} />;
         if (isInteractive(b.kind)) return <InteractiveBlock key={i} block={b} onReveal={advance} onQuickReply={onQuickReply} onNotify={onNotify} onEditPolicy={onEditPolicy} onPreviewPolicy={onPreviewPolicy} />;
         if (i < done) return <StaticBlock key={i} block={b} />;     // already revealed
         return <AnimatedBlock key={i} block={b} onDone={advance} />;// currently revealing
