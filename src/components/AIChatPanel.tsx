@@ -2,8 +2,8 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { AIResponse, ThoughtProcess } from './AIResponse';
 import type { PinnedAction } from './AIResponse';
 import { pickResponse, SAMPLE_PROMPTS } from './aiChatResponses';
-import type { AIResponse as AIResponseData } from './aiChatResponses';
-import type { PolicyDraft } from '../types';
+import type { AIResponse as AIResponseData, AssignTarget } from './aiChatResponses';
+import type { Member, PolicyDraft } from '../types';
 
 type ChatMode = 'idle' | 'thinking';
 
@@ -23,6 +23,10 @@ interface AIChatPanelProps {
   onConsolidate?: (mode: 'manual' | 'auto') => void; // chat → whitelist consolidation
   onNavigateWhitelist?: () => void;                  // chat → open the Whitelist page (chat stays)
   consolidateDoneVer?: number;                       // page reported consolidation complete
+  onAdminAction?: (effect: 'navigateAdmin' | 'assignManual' | 'assignAuto', target?: AssignTarget) => void;  // chat → Admin Console role assignment
+  inAdminConsole?: boolean;                          // chat opened from the Admin Console (assign-roles skips navigation)
+  members?: Member[];                                // live organization member list (assign-roles requests resolve against it)
+  assignDoneVer?: number;                            // page reported the automatic role assignment complete
 }
 
 const HEADLINES = [
@@ -96,7 +100,7 @@ const UserMessage: React.FC<{
   );
 };
 
-export const AIChatPanel: React.FC<AIChatPanelProps> = ({ open, onClose, initialPrompt, onInitialPromptConsumed, onEditPolicy, onPreviewPolicy, onConsolidate, onNavigateWhitelist, consolidateDoneVer }) => {
+export const AIChatPanel: React.FC<AIChatPanelProps> = ({ open, onClose, initialPrompt, onInitialPromptConsumed, onEditPolicy, onPreviewPolicy, onConsolidate, onNavigateWhitelist, consolidateDoneVer, onAdminAction, assignDoneVer, members = [], inAdminConsole }) => {
   const [expanded, setExpanded]       = useState(false);
   const [mode, setMode]               = useState<ChatMode>('idle');
   const [messages, setMessages]       = useState<Message[]>([]);
@@ -115,6 +119,7 @@ export const AIChatPanel: React.FC<AIChatPanelProps> = ({ open, onClose, initial
   );
   useEffect(() => { try { localStorage.setItem('ai-think-style', thinkStyle); } catch { /* ignore */ } }, [thinkStyle]);
   const turnRef                       = useRef(0);
+  const lastAssignRef                 = useRef<AssignTarget | null>(null);   // target of the latest assign-roles request
   const textareaRef                   = useRef<HTMLTextAreaElement>(null);
   const measureRef                    = useRef<HTMLDivElement>(null);   // hidden mirror for wrap detection
   const compactWidthRef               = useRef(0);                      // textarea content width while compact
@@ -200,7 +205,8 @@ export const AIChatPanel: React.FC<AIChatPanelProps> = ({ open, onClose, initial
 
   // Generate a response for `text`, replacing everything from `baseMessages` onward.
   const generate = (text: string, baseMessages: Message[]) => {
-    const response = pickResponse(text, turnRef.current++);
+    const response = pickResponse(text, turnRef.current++, { members, lastAssign: lastAssignRef.current, inAdminConsole });
+    if (response.assign) lastAssignRef.current = response.assign;
     stickToBottom.current = true;   // follow the new response as it streams
     setPinned(null);                // clear any pending action from the previous turn
     setMessages([...baseMessages, { role: 'user', content: text }]);
@@ -408,6 +414,8 @@ export const AIChatPanel: React.FC<AIChatPanelProps> = ({ open, onClose, initial
                       onPreviewPolicy={onPreviewPolicy}
                       onConsolidate={onConsolidate}
                       onNavigateWhitelist={onNavigateWhitelist}
+                      onAdminAction={onAdminAction}
+                      assignDoneVer={assignDoneVer}
                       onPinAction={setPinned}
                       consolidateDoneVer={consolidateDoneVer}
                     />

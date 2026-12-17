@@ -1,4 +1,5 @@
 import React, { useRef, useState, useEffect } from 'react';
+import { Topbar } from './components/Topbar';
 import { Sidebar }            from './components/Sidebar';
 import { HoldingsPage }       from './pages/HoldingsPage';
 import { Snackbar } from './components/Snackbar';
@@ -25,6 +26,7 @@ import { PolicyDrawer }       from './flows/PolicyDrawer';
 import { KYBFlow }            from './flows/KYBFlow';
 import { KYCFlow }            from './flows/KYCFlow';
 import { AIChatPanel }        from './components/AIChatPanel';
+import type { AssignTarget } from './components/aiChatResponses';
 import { SearchPopover }      from './components/SearchPopover';
 import type { KYCScreen }     from './flows/KYCFlow';
 import { useGetStarted }      from './hooks/useGetStarted';
@@ -102,6 +104,8 @@ export default function App() {
   const [consolidateReq,    setConsolidateReq]    = React.useState<{ mode: 'manual' | 'auto'; ver: number } | null>(null);
   const [consolidateDone,   setConsolidateDone]   = React.useState<{ mode: 'manual' | 'auto'; ver: number } | null>(null);
   const [gsDismissed,       setGsDismissed]       = React.useState(false);
+  const [assignReq,         setAssignReq]         = React.useState<{ email: string; roleIds: string[]; mode: 'manual' | 'auto'; ver: number } | null>(null);
+  const [assignDoneVer,     setAssignDoneVer]     = React.useState<number | undefined>(undefined);
   const [chatOpen,          setChatOpen]          = React.useState(false);
   const [searchOpen,        setSearchOpen]        = React.useState(false);
   const [chatInitialPrompt, setChatInitialPrompt] = React.useState<string | null>(null);
@@ -114,7 +118,7 @@ export default function App() {
   // Page the user was on when they entered Roles & Permissions — "Return to Enterprise" goes back here
   const [rolesReturn, setRolesReturn] = React.useState<TopPage>('dashboard');
   const [adminTab, setAdminTab] = React.useState<'members' | 'roles'>('members');
-  const goToRoles = (from: TopPage) => { setRolesReturn(from); navigateTo('roles'); };
+  const goToRoles = (from: TopPage) => { setRolesReturn(from); setAssignReq(null); navigateTo('roles'); };
   const handleSendInvites = (invites: InvitePayload[]) => {
     invites.forEach(inv => {
       const roleIds = inv.roleNames
@@ -259,19 +263,52 @@ export default function App() {
     setConsolidateReq({ mode, ver: Date.now() });
     setSecurityPage('destinations');
   };
+  // AI chat → Admin Console role assignment (chat stays mounted across the navigation)
+  const handleAdminAction = (effect: 'navigateAdmin' | 'assignManual' | 'assignAuto', target?: AssignTarget) => {
+    if (effect === 'navigateAdmin') { setAdminTab('members'); goToRoles(topPage); return; }
+    if (!target) return;
+    setAdminTab('members');   // Manage Roles lives on the Members tab
+    setAssignReq({ email: target.email, roleIds: target.roleIds, mode: effect === 'assignAuto' ? 'auto' : 'manual', ver: Date.now() });
+  };
   const handleConsolidateComplete = (mode: 'manual' | 'auto') => { setConsolidateDone({ mode, ver: Date.now() }); };
+
+  // One stable element (same key) so the conversation survives navigation between the dashboard and Admin Console.
+  const chatPanel = (
+    <AIChatPanel
+        key="ai-chat"
+        open={chatOpen}
+        onClose={() => setChatOpen(false)}
+        initialPrompt={chatInitialPrompt}
+        onInitialPromptConsumed={() => setChatInitialPrompt(null)}
+        onEditPolicy={openPolicyEdit}
+        onPreviewPolicy={openPolicyPreview}
+        onConsolidate={handleConsolidate}
+        onNavigateWhitelist={openWhitelist}
+        consolidateDoneVer={consolidateDone?.ver}
+        onAdminAction={handleAdminAction}
+        assignDoneVer={assignDoneVer}
+        members={membersRoles.members}
+        inAdminConsole={topPage === 'roles'}
+      />
+  );
 
   if (topPage === 'flow') return <FlowPage />;
   if (topPage === 'kyb') return <KYBFlow />;
   if (topPage === 'kyc') return <KYCFlow initialScreen={getInitialKYCScreen()} />;
   if (topPage === 'trade') return (
+    <>
     <div className="app">
       <Sidebar activeItem="trade" onSearchOpen={() => setSearchOpen(true)} onNavigate={(item) => { if (item === 'home') navigateTo('dashboard'); if (item === 'trade') navigateTo('trade'); }} />
-      <div className="workspace" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--color-text-muted)', fontSize: 14 }}>
-        Advanced Trading — coming soon
+      <div className="workspace" style={{ display: 'flex', flexDirection: 'column' }}>
+        <Topbar isLight={isLight} onThemeToggle={toggle} onChatOpen={() => setChatOpen(true)} />
+        <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--color-text-muted)', fontSize: 14 }}>
+          Advanced Trading — coming soon
+        </div>
       </div>
       <SearchPopover open={searchOpen} onClose={() => setSearchOpen(false)} onOpenChat={openChatWithPrompt} />
     </div>
+    {chatPanel}
+    </>
   );
   if (topPage === 'wallets' || topPage === 'link-accounts') return (
     <div className="app">
@@ -288,6 +325,7 @@ export default function App() {
     </div>
   );
   if (topPage === 'destinations') return (
+    <>
     <div className="app">
       <Sidebar
         activeItem="security"
@@ -297,12 +335,15 @@ export default function App() {
         onNavigateSecurity={(sub) => { if (sub === 'roles') { goToRoles('destinations'); } else if (sub === 'policies') { navigateTo('policies'); } else if (sub !== 'destinations') { navigateTo('dashboard'); } }}
       />
       <div className="workspace">
-        <DestinationsPage isLight={isLight} onThemeToggle={toggle} consolidate={consolidateReq} onConsolidateComplete={handleConsolidateComplete} />
+        <DestinationsPage isLight={isLight} onThemeToggle={toggle} onChatOpen={() => setChatOpen(true)} consolidate={consolidateReq} onConsolidateComplete={handleConsolidateComplete} />
       </div>
       <SearchPopover open={searchOpen} onClose={() => setSearchOpen(false)} onOpenChat={openChatWithPrompt} />
     </div>
+    {chatPanel}
+    </>
   );
   if (topPage === 'policies') return (
+    <>
     <div className="app">
       <Sidebar
         activeItem="security"
@@ -313,12 +354,14 @@ export default function App() {
       />
       <div className="workspace">
         {policyConcept === 'near'
-          ? <PoliciesPage isLight={isLight} onThemeToggle={toggle} />
-          : <SecurityCenterPage isLight={isLight} onThemeToggle={toggle} membersApi={membersRoles} />}
+          ? <PoliciesPage isLight={isLight} onThemeToggle={toggle} onChatOpen={() => setChatOpen(true)} />
+          : <SecurityCenterPage isLight={isLight} onThemeToggle={toggle} membersApi={membersRoles} onChatOpen={() => setChatOpen(true)} />}
       </div>
       <PolicyConceptSwitcher concept={policyConcept} onConceptChange={setPolicyConcept} />
       <SearchPopover open={searchOpen} onClose={() => setSearchOpen(false)} onOpenChat={openChatWithPrompt} />
     </div>
+    {chatPanel}
+    </>
   );
   if (topPage === 'roles') {
     if (inviteOpen) {
@@ -332,6 +375,7 @@ export default function App() {
       );
     }
     return (
+      <>
       <div className="app">
         <Sidebar
           variant="admin"
@@ -347,10 +391,15 @@ export default function App() {
             api={membersRoles}
             onInviteMember={() => setInviteOpen(true)}
             tab={adminTab}
+            onChatOpen={() => setChatOpen(true)}
+            assign={assignReq}
+            onAssignComplete={() => setAssignDoneVer(Date.now())}
           />
         </div>
         <SearchPopover open={searchOpen} onClose={() => setSearchOpen(false)} onOpenChat={openChatWithPrompt} />
       </div>
+      {chatPanel}
+      </>
     );
   }
 
@@ -371,7 +420,7 @@ export default function App() {
         />
         <div className="workspace">
           {securityPage === 'destinations' ? (
-            <DestinationsPage isLight={isLight} onThemeToggle={toggle} consolidate={consolidateReq} onConsolidateComplete={handleConsolidateComplete} />
+            <DestinationsPage isLight={isLight} onThemeToggle={toggle} onChatOpen={() => setChatOpen(true)} consolidate={consolidateReq} onConsolidateComplete={handleConsolidateComplete} />
           ) : (
             <Dashboard
               isLight={isLight}
@@ -447,17 +496,7 @@ export default function App() {
         onCalloutPolicies={handleCalloutPolicies}
       />
 
-      <AIChatPanel
-        open={chatOpen}
-        onClose={() => setChatOpen(false)}
-        initialPrompt={chatInitialPrompt}
-        onInitialPromptConsumed={() => setChatInitialPrompt(null)}
-        onEditPolicy={openPolicyEdit}
-        onPreviewPolicy={openPolicyPreview}
-        onConsolidate={handleConsolidate}
-        onNavigateWhitelist={openWhitelist}
-        consolidateDoneVer={consolidateDone?.ver}
-      />
+      {chatPanel}
       <SearchPopover open={searchOpen} onClose={() => setSearchOpen(false)} onOpenChat={openChatWithPrompt} />
 
       <Snackbar ref={snackRef} onBackToDashboard={handleBackToDashboard} />

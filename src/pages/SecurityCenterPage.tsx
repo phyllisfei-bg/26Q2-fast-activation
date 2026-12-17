@@ -1,4 +1,5 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useLayoutEffect } from 'react';
+import ReactDOM from 'react-dom';
 import { Topbar } from '../components/Topbar';
 import { Snackbar } from '../components/Snackbar';
 import type { SnackbarHandle } from '../components/Snackbar';
@@ -22,7 +23,7 @@ import type { Member } from '../types';
 
 type Tab = 'overview' | 'policies' | 'destinations' | 'baseline' | 'users' | 'activity' | 'insights';
 const TABS: [Tab, string][] = [
-  ['overview', 'Overview'], ['policies', 'Policies'], ['destinations', 'Whitelist Destinations'], ['baseline', 'Enterprise Settings'],
+  ['overview', 'Overview'], ['policies', 'Policies'], ['destinations', 'Whitelist Destinations'], ['baseline', 'Access Controls'],
   ['users', 'Users'], ['activity', 'Activity'], ['insights', 'Insights'],
 ];
 
@@ -36,13 +37,14 @@ const MUTED = 'text-[var(--color-text-secondary)]';
 
 /* ── Data ── */
 const USERS: [string, string, number][] = [['Priya N.', 'Admin', 12], ['Marcus T.', 'Approver', 64], ['Dana K.', 'Admin', 131], ['d.kim', 'Approver', 203], ['j.alvarez', 'Viewer', 94], ['a.osei', 'Viewer', 27], ['m.rossi', 'Viewer', 340]];
-const ageTxt = (d: number) => d >= 365 ? '1 year' : d >= 60 ? `${Math.round(d / 30)} months` : `${d} days`;
 
 type Event = { time: string; title: string; meta: string };
 const INITIAL_ACTIVITY: Event[] = [
   { time: 'Oct 20, 2:41 PM', title: 'Password reset requested for j.alvarez', meta: 'Priya N. · pending 2nd admin' },
   { time: 'Oct 20, 1:58 PM', title: 'Policy edited: Withdrawals over $250k', meta: 'Priya N.' },
-  { time: 'Oct 20, 1:12 PM', title: 'Required 2FA changed: Any method → By role', meta: 'Marcus T.' },
+  { time: 'Oct 20, 1:12 PM', title: 'Login methods changed: No restriction → Google, Passkey', meta: 'Marcus T.' },
+  { time: 'Oct 20, 12:40 PM', title: 'Step-up challenge passed: j.alvarez verified with a passkey', meta: 'j.alvarez' },
+  { time: 'Oct 20, 12:31 PM', title: 'Access denied: email and password login is blocked', meta: 'm.rossi' },
   { time: 'Oct 20, 11:30 AM', title: 'API token created: Reconciliation service', meta: 'Marcus T. · expires in 90 days' },
   { time: 'Oct 20, 10:02 AM', title: 'Login from new device', meta: 'd.kim · San Jose, US' },
   { time: 'Oct 19, 4:15 PM', title: 'Trusted IP added: Treasury VPN (log-only)', meta: 'Priya N.' },
@@ -59,11 +61,51 @@ const Seg: React.FC<{ value: string; options: [string, string][]; onChange: (v: 
     {options.map(([v, l]) => <button key={v} className={`rs-segment-btn${value === v ? ' active' : ''}`} style={{ flex: 'none', padding: '6px 12px', fontSize: 13 }} onClick={() => onChange(v)}>{l}</button>)}
   </div>
 );
-const Toggle: React.FC<{ on: boolean; onClick: () => void; label: string }> = ({ on, onClick, label }) => (
-  <div role="switch" aria-checked={on} aria-label={label} tabIndex={0} className={`rs-toggle-track${on ? ' on' : ''}`} style={{ width: 40, height: 22 }} onClick={onClick} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') onClick(); }}>
+const Toggle: React.FC<{ on: boolean; onClick: () => void; label: string; disabled?: boolean }> = ({ on, onClick, label, disabled }) => (
+  <div role="switch" aria-checked={on} aria-disabled={disabled} aria-label={label} tabIndex={disabled ? -1 : 0} className={`rs-toggle-track${on ? ' on' : ''}`} style={{ width: 40, height: 22, ...(disabled ? { opacity: 0.55, cursor: 'not-allowed' } : {}) }} onClick={() => { if (!disabled) onClick(); }} onKeyDown={e => { if (!disabled && (e.key === 'Enter' || e.key === ' ')) onClick(); }}>
     <div className="rs-toggle-thumb" style={{ width: 17, height: 17, top: 2.5, left: on ? 20.5 : 2.5 }} />
   </div>
 );
+/** Checkbox dropdown: the trigger always shows what's chosen, the list explains each option. */
+const MultiSelect: React.FC<{ value: string[]; options: { id: string; label: string; help: string }[]; onChange: (v: string[]) => void; empty: string }> = ({ value, options, onChange, empty }) => {
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState({ top: 0, left: 0, width: 0 });
+  const btn = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (!open) return;
+    const update = () => { const r = btn.current?.getBoundingClientRect(); if (r) { const w = Math.max(r.width, 360); setPos({ top: r.bottom + 8, left: Math.max(16, Math.min(r.left, window.innerWidth - w - 16)), width: w }); } };
+    update();
+    const close = (e: globalThis.Event) => { if (!(e.target as HTMLElement)?.closest?.(".ms-list")) setOpen(false); };
+    window.addEventListener('resize', update); window.addEventListener('scroll', close, true);
+    return () => { window.removeEventListener('resize', update); window.removeEventListener('scroll', close, true); };
+  }, [open]);
+  const toggle = (id: string) => onChange(value.includes(id) ? value.filter(x => x !== id) : [...value, id]);
+  return (
+    <>
+      <button ref={btn} type="button" className="kyc-form-select text-left" style={{ width: 300 }} onClick={() => setOpen(o => !o)}>
+        {value.length === 0 ? <span className="text-[var(--color-text-muted)]">{empty}</span> : value.map(v => options.find(o => o.id === v)?.label).join(', ')}
+      </button>
+      {open && ReactDOM.createPortal(
+        <>
+          <div style={{ position: 'fixed', inset: 0, zIndex: 999 }} onClick={() => setOpen(false)} />
+          <div className="mr-rm-dropdown ms-list" style={{ position: 'fixed', top: pos.top, left: pos.left, width: pos.width, right: 'auto', zIndex: 1000 }}>
+            {options.map(o => (
+              <label key={o.id} className={`mr-rm-role${value.includes(o.id) ? ' selected' : ''}`} style={{ gap: 14 }}>
+                <input type="checkbox" className="mr-check" checked={value.includes(o.id)} onChange={() => toggle(o.id)} />
+                <div className="mr-rm-role-main flex-1">
+                  <div className="mr-rm-role-name" style={{ fontWeight: 400 }}>{o.label}</div>
+                  {o.help && <div className="mr-rm-role-meta">{o.help}</div>}
+                </div>
+              </label>
+            ))}
+          </div>
+        </>,
+        document.body,
+      )}
+    </>
+  );
+};
+
 const Callout: React.FC<{ tone: 'info' | 'warn' | 'bad'; children: React.ReactNode }> = ({ tone, children }) => (
   <div className="flex items-start gap-3 rounded-xl px-4 py-3 text-[14px] leading-relaxed text-[var(--color-text)]"
     style={{ background: tone === 'bad' ? 'rgba(248,113,113,.10)' : tone === 'warn' ? 'rgba(235,197,94,.12)' : 'var(--brand-a100)', border: `1px solid ${tone === 'bad' ? 'var(--color-danger)' : tone === 'warn' ? 'rgba(235,197,94,.5)' : 'var(--brand-a200)'}` }}>
@@ -151,11 +193,27 @@ const Dialog: React.FC<{ title: string; onClose: () => void; onConfirm: () => vo
   </div>
 );
 
-type ModalState = { kind: 'tfa' } | { kind: 'force'; user: [string, string, number] } | { kind: 'ip' } | null;
+/** Who is looking at this page, for the lockout guard. */
+const ME = { method: 'Google', hasPasskey: true };
+const LOGIN_OPTIONS = [
+  { id: 'Google', label: 'Google', help: '' },
+  { id: 'Enterprise SSO', label: 'Enterprise SSO', help: '' },
+  { id: 'Passkey', label: 'Passkey', help: '' },
+];
+const PEOPLE = ['Priya N.', 'Dana K.', 'Marcus T.', 'd.kim'];
+type Recovery = { twofa: 'self' | 'admin'; pw: 'self' | 'admin'; cooling: boolean; delay: string };
+const RESET_REQUESTS = [
+  { id: 'r1', who: 'j.alvarez', kind: 'Password reset', when: '12 min ago' },
+  { id: 'r2', who: 'd.kim', kind: '2FA reset', when: '1 hour ago' },
+];
+// Sample population (40 people) used for the impact preview.
+const POP = { email: 24, Google: 12, 'Enterprise SSO': 3, Passkey: 1, passkeyEnrolled: 9 };
 
-interface Props { isLight: boolean; onThemeToggle: () => void; membersApi: MembersRolesApi }
+type ModalState = { kind: 'recovery' } | { kind: 'holders' } | { kind: 'resetReq'; req: typeof RESET_REQUESTS[number] } | { kind: 'login' } | { kind: 'ip' } | null;
 
-export const SecurityCenterPage: React.FC<Props> = ({ isLight, onThemeToggle, membersApi }) => {
+interface Props { isLight: boolean; onThemeToggle: () => void; membersApi: MembersRolesApi; onChatOpen?: () => void }
+
+export const SecurityCenterPage: React.FC<Props> = ({ isLight, onThemeToggle, membersApi, onChatOpen }) => {
   const [tab, setTab] = useState<Tab>('overview');
   const [modal, setModal] = useState<ModalState>(null);
   const [policies, setPolicies] = useState<SentencePolicy[]>(VISIBLE_POLICIES);
@@ -167,34 +225,32 @@ export const SecurityCenterPage: React.FC<Props> = ({ isLight, onThemeToggle, me
   const toast = (m: string) => snack.current?.show(m, false);
 
   // Login settings
-  const [tfa, setTfa] = useState('role');
-  const [tfaGrace, setTfaGrace] = useState('7');
-  const [secondAdmin, setSecondAdmin] = useState(true);
+  // Login methods (empty = no restriction) and passkey-only 2FA. Draft until saved through the impact review.
+  const [login, setLogin] = useState<string[]>([]);
+  const [passkey2fa, setPasskey2fa] = useState(false);
+  const [savedLogin, setSavedLogin] = useState<string[]>([]);
+  const [savedPasskey2fa, setSavedPasskey2fa] = useState(false);
+  // Credential recovery (POL-1353): applied settings, a draft being edited, and a change waiting on a second holder.
+  const [holders, setHolders] = useState<string[]>(['Priya N.']);
+  const [holdersDraft, setHoldersDraft] = useState<string[]>([]);
+  const [rec, setRec] = useState<Recovery>({ twofa: 'self', pw: 'self', cooling: false, delay: '24' });
+  const [recDraft, setRecDraft] = useState<Recovery>({ twofa: 'self', pw: 'self', cooling: false, delay: '24' });
+  const [pendingRec, setPendingRec] = useState<Recovery | null>(null);
+  const [requests, setRequests] = useState(RESET_REQUESTS);
   const [pwAge, setPwAge] = useState('never');
   const [pwWarn, setPwWarn] = useState('7');
-  const [forced, setForced] = useState<Record<string, boolean>>({});
-  const [toggles, setToggles] = useState({ sso: true, hw: false, notif: true });
+  const [toggles, setToggles] = useState({ notif: true });
   const [timeout_, setTimeout_] = useState('30');
   const [expiry, setExpiry] = useState('90');
   const [domains, setDomains] = useState('bitgo.com');
   const flip = (k: keyof typeof toggles) => setToggles(t => ({ ...t, [k]: !t[k] }));
 
   // Modal form fields
-  const [reason, setReason] = useState('');
-  const [verified, setVerified] = useState(false);
   const [ipForm, setIpForm] = useState({ label: '', cidr: '' });
-  const openModal = (m: ModalState) => { setReason(''); setVerified(false); setModal(m); };
+  const openModal = (m: ModalState) => setModal(m);
   const log = (title: string, meta: string) => setActivity(a => [{ time: nowStr(), title, meta }, ...a]);
   const close = () => setModal(null);
 
-  const pwStatus = (u: [string, string, number]): [string, BadgeTone] => {
-    const lim = pwAge === 'never' ? null : +pwAge;
-    if (forced[u[0]]) return ['Reset required', 'warning'];
-    if (!lim) return ['No expiry', 'neutral'];
-    if (u[2] >= lim) return ['Expired', 'danger'];
-    if (lim - u[2] <= +pwWarn) return [`Due in ${lim - u[2]} days`, 'warning'];
-    return ['Current', 'success'];
-  };
 
   /* ── Tabs ── */
   const activeN = policies.filter(p => p.status === 'Active' && p.policyState !== 'Pending approval').length;
@@ -219,9 +275,9 @@ export const SecurityCenterPage: React.FC<Props> = ({ isLight, onThemeToggle, me
           <div className="min-w-0">
             <div className="flex items-center gap-2 mb-2"><Badge tone="brand">AI summary</Badge><span className={`text-[13px] ${MUTED}`}>Across your whole Security Center · 6 of 8 recommended protections in place</span></div>
             <p className="text-[15px] leading-relaxed text-[var(--color-text)] max-w-[90ch] mb-3">
-              Your security score is <b>82</b>. Policies blocked <b>18</b> withdrawals in the last 7 days, and <b>{activeN}</b> policies are active{pendingN > 0 ? <> with <b>{pendingN}</b> waiting on approval</> : null}. The biggest gaps are <b>3 wallets with no policy</b> and <b>phishing-resistant 2FA not required for approvers</b>. You have <b>{DESTINATION_SUMMARY.pending}</b> whitelist destinations pending approval, and <b>2 withdrawals</b> are waiting for you to review.
+              Your security score is <b>82</b>. Policies blocked <b>18</b> withdrawals in the last 7 days, and <b>{activeN}</b> policies are active{pendingN > 0 ? <> with <b>{pendingN}</b> waiting on approval</> : null}. The biggest gaps are <b>3 wallets with no policy</b> and <b>passkey-only 2FA isn’t required</b>. You have <b>{DESTINATION_SUMMARY.pending}</b> whitelist destinations pending approval, and <b>2 withdrawals</b> are waiting for you to review.
             </p>
-            <div className="flex gap-2"><button className={PRIMARY} onClick={() => setTab('policies')}>Close policy gaps</button><button className={PILL} onClick={() => setTab('baseline')}>Review enterprise settings</button></div>
+            <div className="flex gap-2"><button className={PRIMARY} onClick={() => setTab('policies')}>Close policy gaps</button><button className={PILL} onClick={() => setTab('baseline')}>Review access controls</button></div>
           </div>
         </div>
       </div>
@@ -265,7 +321,7 @@ export const SecurityCenterPage: React.FC<Props> = ({ isLight, onThemeToggle, me
 
 
       <Card className="col-span-3" title="Needs attention" hint="What needs you to act, and gaps in your setup">
-        {([['2 withdrawals waiting for approval', 'Treasury Hot · oldest 41 min', 'Review', 'warning', 'policies'], ['KYT alert: deposit from flagged address', '0.42 BTC · Treasury Cold', 'High', 'danger', 'activity'], ['Gap: phishing-resistant 2FA not required for approvers', 'Enterprise Settings · Authentication', 'Enable', 'danger', 'baseline'], ['Gap: 3 wallets have no policy', 'Staking Ops, Test Wallet 2, Legacy BTC', 'Add policy', 'warning', 'policies'], ['Gap: no trusted IPs for API tokens', 'Enterprise Settings · Trusted IPs', 'Review', 'warning', 'baseline'], ['API token expires in 6 days', 'Reconciliation service', 'Rotate', 'warning', 'baseline'], ['Dormant user: 94 days', 'j.alvarez@acme.example', 'Review', 'neutral', 'users']] as [string, string, string, BadgeTone, Tab][]).map((r, i) => (
+        {([['2 withdrawals waiting for approval', 'Treasury Hot · oldest 41 min', 'Review', 'warning', 'policies'], ['KYT alert: deposit from flagged address', '0.42 BTC · Treasury Cold', 'High', 'danger', 'activity'], ['Gap: passkey-only 2FA isn’t required', 'Access Controls · Authentication', 'Enable', 'danger', 'baseline'], ['Gap: 3 wallets have no policy', 'Staking Ops, Test Wallet 2, Legacy BTC', 'Add policy', 'warning', 'policies'], ['Gap: no trusted IPs for API tokens', 'Access Controls · Trusted IPs', 'Review', 'warning', 'baseline'], ['API token expires in 6 days', 'Reconciliation service', 'Rotate', 'warning', 'baseline'], ['Dormant user: 94 days', 'j.alvarez@acme.example', 'Review', 'neutral', 'users']] as [string, string, string, BadgeTone, Tab][]).map((r, i) => (
           <Row key={r[0]} first={i === 0} title={r[0]} desc={r[1]} right={<button className={PILL} onClick={() => setTab(r[4])}>{r[2]}</button>} />
         ))}
       </Card>
@@ -286,45 +342,104 @@ export const SecurityCenterPage: React.FC<Props> = ({ isLight, onThemeToggle, me
 
   const destinationsTab = <DestinationsPage embedded isLight={isLight} onThemeToggle={onThemeToggle} />;
 
-  const strict = tfa === 'strong' || tfa === 'phish';
+  const onlyPasskey = login.length === 1 && login[0] === 'Passkey';
+  const loginDirty = [...login].sort().join() !== [...savedLogin].sort().join() || passkey2fa !== savedPasskey2fa;
+    // Impact + lockout guard for the review modal
+  const passkeyOnly = passkey2fa || onlyPasskey;
+  const blockedLogin = login.length === 0 ? 0 : POP.email + (login.includes('Google') ? 0 : POP.Google) + (login.includes('Enterprise SSO') ? 0 : POP['Enterprise SSO']) + (login.includes('Passkey') ? 0 : POP.Passkey);
+  const stepUp = passkeyOnly ? ((login.length === 0 || login.includes('Google') ? POP.Google : 0) + (login.length === 0 || login.includes('Enterprise SSO') ? POP['Enterprise SSO'] : 0) + (login.length === 0 ? POP.email : 0)) : 0;
+  const notEnrolled = passkeyOnly ? 40 - POP.passkeyEnrolled : 0;
+  const meMethodBlocked = login.length > 0 && !login.includes(ME.method);
+  const meLockedOut = meMethodBlocked && !(login.includes('Passkey') && ME.hasPasskey);
+  const meNoPasskey = passkeyOnly && !ME.hasPasskey;
+  const recDirty = JSON.stringify(recDraft) !== JSON.stringify(pendingRec ?? rec);
+  const adminOnlyDraft = recDraft.twofa === 'admin' || recDraft.pw === 'admin';
+  const needsHolders = adminOnlyDraft && holders.length < 2;
+  const holdersOk = holders.length >= 2;
+  const enforcing = rec.twofa === 'admin' || rec.pw === 'admin';
+  const modeLabel = (m: 'self' | 'admin') => m === 'admin' ? 'Admin-only' : 'Self-service via BitGo Support';
   const baseline = (
     <div className="flex flex-col gap-14">
       <Section title="Authentication">
-        <Setting title="Required 2FA methods" counts desc="Control which second factors people can enrol. Applies to every login."
-          control={<Seg value={tfa} onChange={setTfa} options={[['any', 'Any method'], ['strong', 'No weak methods'], ['phish', 'Phishing-resistant only'], ['role', 'By role']]} />}
-          panel={<>
-            {tfa === 'role' && <div className="grid grid-cols-3 gap-3">{[['All users', ['No weak methods', 'Any method']], ['Admins', ['Phishing-resistant only', 'No weak methods']], ['Approvers', ['Phishing-resistant only', 'No weak methods']]].map(([l, o]) => (
-              <label key={l as string} className="text-[13px]"><span className={MUTED}>{l as string}</span><select className="kyc-form-select mt-1">{(o as string[]).map(x => <option key={x}>{x}</option>)}</select></label>))}</div>}
-            <div className="flex flex-wrap gap-x-6 gap-y-2">{[['Authenticator app', 1], ['Passkey', 1], ['Hardware key', 1], ['SMS', 0], ['Email OTP', 0]].map(([m, ok]) => (
-              <label key={m as string} className="flex items-center gap-2 text-[14px] text-[var(--color-text)]"><input type="checkbox" className="mr-check" defaultChecked={!!ok || !strict} disabled={!ok && strict} />{m}{!ok && <Badge tone="warning">Weaker</Badge>}</label>))}</div>
-            <div><div className={`text-[13px] ${MUTED} mb-1.5`}>Grace period for people who must re-enrol</div><Seg value={tfaGrace} onChange={setTfaGrace} options={[['0', 'Immediate'], ['7', '7 days'], ['14', '14 days']]} /></div>
-            <div><button className={PRIMARY} onClick={() => openModal({ kind: 'tfa' })}>Review impact and save</button></div>
-          </>} />
-        <Setting title="Require a second admin to approve resets for admins and approvers"
-          desc="Users won't see “Forgot password.” They'll be directed to an administrator, and admins never see or set the password. Needs at least two active admins. This enterprise has 3."
-          control={<Toggle on={secondAdmin} onClick={() => setSecondAdmin(v => !v)} label="Require a second admin to approve resets" />} />
+        <Setting title="Login methods" counts desc="Choose how people can log in to this enterprise. Email and password login is blocked once a login method is selected. Leave empty for no restriction."
+          control={<MultiSelect value={login} onChange={setLogin} options={LOGIN_OPTIONS} empty="No restriction (any method)" />} />
+        <Setting title="Two-factor authentication" counts desc="Require passkeys only. People who log in with a passkey are already verified and won't be asked again."
+          control={<Toggle on={passkey2fa || onlyPasskey} disabled={onlyPasskey} onClick={() => setPasskey2fa(v => !v)} label="Require passkeys only" />}
+          panel={onlyPasskey
+            ? <Plain>Passkey is the only allowed login method, so every login already satisfies this.</Plain>
+            : passkey2fa ? <Plain>People who log in with Google or Enterprise SSO verify with a passkey right after logging in. Codes from an authenticator app don't work.</Plain> : undefined} />
+        {loginDirty && (
+          <div className="flex gap-2 pb-4">
+            <button className={PRIMARY} onClick={() => openModal({ kind: 'login' })}>Review impact and save</button>
+            <button className={PILL} onClick={() => { setLogin(savedLogin); setPasskey2fa(savedPasskey2fa); }}>Discard changes</button>
+          </div>
+        )}
         <Setting title="Password expiration" counts desc="Require everyone to change their password on a schedule. This is separate from a reset, because they use their current password to do it."
           control={<Seg value={pwAge} onChange={setPwAge} options={[['never', 'Never'], ['30', '30 days'], ['60', '60 days'], ['90', '90 days'], ['180', '180 days']]} />}
-          panel={pwAge === 'never' ? <Plain>No expiration is set. You can still force a reset for any user on demand in Password age below.</Plain> : <>
+          panel={savedLogin.length > 0 ? <Plain>Doesn't apply while Login methods blocks email and password login. Change it above to use password expiration.</Plain> : pwAge === 'never' ? <Plain>No expiration is set.</Plain> : <>
             <Plain>{USERS.filter(u => u[2] >= +pwAge).length} of {USERS.length} users already exceed {pwAge} days and will be asked to change their password at next login.</Plain>
             <div><div className={`text-[13px] ${MUTED} mb-1.5`}>Remind people before it expires</div><Seg value={pwWarn} onChange={setPwWarn} options={[['3', '3 days'], ['7', '7 days'], ['14', '14 days']]} /></div>
             <div><button className={PRIMARY} onClick={() => { log(`Password expiration changed: Never → ${pwAge} days`, 'You'); toast('Password expiration saved and logged'); }}>Save expiration</button></div>
           </>} />
-        <Setting title="SSO enforcement" counts desc="Require sign-in through your identity provider." control={<Toggle on={toggles.sso} onClick={() => flip('sso')} label="SSO enforcement" />} />
-        <Setting title="Hardware key for approvers" desc="Approvers must confirm withdrawals with a hardware key." control={<Toggle on={toggles.hw} onClick={() => flip('hw')} label="Hardware key for approvers" />} />
       </Section>
-      <Section title="Password age" hint={pwAge === 'never' ? 'No expiration is set, so force a reset here when you need one.' : `Expiration is set to ${pwAge} days. You can still force a reset ahead of schedule.`}>
-        <TableWrap head={['User', 'Password age', 'Status', '']} widths={['40%', '25%', '25%', '10%']}>
-          {USERS.slice().sort((a, b) => b[2] - a[2]).map(u => { const st = pwStatus(u); return (
-            <tr key={u[0]} className="tbl-row-hover">
-              <td className="px-4 py-[14px] align-middle"><TwoLine title={u[0]} sub={u[1]} /></td>
-              <td className={TD}>{ageTxt(u[2])}</td>
-              <td className="px-4 py-[14px] align-middle"><Badge tone={st[1]}>{st[0]}</Badge></td>
-              <td className="px-4 py-[14px] align-middle text-right">
-                <Menu variant="kebab" items={[{ label: forced[u[0]] ? 'Reset link sent' : 'Force reset', onClick: () => { if (!forced[u[0]]) openModal({ kind: 'force', user: u }); } }]} />
-              </td>
-            </tr>); })}
-        </TableWrap>
+      <Section title="Credential recovery" hint="Decide who can reset a password or 2FA when someone loses access.">
+        <Setting title="Credential recovery holders" desc="People with the credential recovery permission. They approve resets for the people in this enterprise, and can't reset their own. Admins don't get this permission by default."
+          control={<button className={PILL} onClick={() => { setHoldersDraft(holders); openModal({ kind: 'holders' }); }}>Manage holders</button>}
+          panel={<>
+            <div className="flex flex-wrap items-center gap-2">
+              {holders.map(h => <span key={h} className="mr-badge neutral">{h}</span>)}
+              <Badge tone={holdersOk ? 'success' : 'warning'}>{holdersOk ? `${holders.length} holders` : `${holders.length} of 2 required`}</Badge>
+            </div>
+            {!holdersOk && <Plain>Admin-only resets need at least 2 active holders. The last holder can't be removed while it's on.</Plain>}
+          </>} />
+        <Setting title="2FA resets" desc="Who can reset someone's two-factor authentication."
+          control={<Seg value={recDraft.twofa} onChange={v => setRecDraft(d => ({ ...d, twofa: v as 'self' | 'admin' }))} options={[['self', 'Self-service via BitGo Support'], ['admin', 'Admin-only']]} />}
+          panel={recDraft.twofa === 'admin' ? <>
+            <Plain>Requests go to the credential recovery holders instead of BitGo Support. People see the same confirmation either way, so nothing about this setting is revealed to them.</Plain>
+            <div className="flex items-center gap-3">
+              <Toggle on={recDraft.cooling} onClick={() => setRecDraft(d => ({ ...d, cooling: !d.cooling }))} label="Cooling-off delay" />
+              <span className="text-[14px] text-[var(--color-text)]">Cooling-off delay before a 2FA reset takes effect</span>
+              {recDraft.cooling && <Seg value={recDraft.delay} onChange={v => setRecDraft(d => ({ ...d, delay: v }))} options={[['24', '24 hours'], ['48', '48 hours'], ['72', '72 hours']]} />}
+            </div>
+            {recDraft.cooling && <Plain>The person and the other holders are notified and can cancel during the delay.</Plain>}
+          </> : undefined} />
+        <Setting title="Password resets" desc="Who can reset someone's password."
+          control={<Seg value={recDraft.pw} onChange={v => setRecDraft(d => ({ ...d, pw: v as 'self' | 'admin' }))} options={[['self', 'Self-service via BitGo Support'], ['admin', 'Admin-only']]} />}
+          panel={recDraft.pw === 'admin' ? <Plain>Requests go to the credential recovery holders. Holders never see or set the password. On approval, the person gets a reset link.</Plain> : undefined} />
+        {pendingRec && (
+          <div className="flex flex-wrap items-center gap-3 pb-4">
+            <Badge tone="warning">Pending approval</Badge>
+            <span className={`text-[14px] ${MUTED}`}>A second credential recovery holder needs to approve: 2FA resets {modeLabel(pendingRec.twofa)}, password resets {modeLabel(pendingRec.pw)}.</span>
+            <button className={PILL} onClick={() => { setRec(pendingRec); setPendingRec(null); log(`Credential recovery changed: 2FA resets ${modeLabel(pendingRec.twofa)}, password resets ${modeLabel(pendingRec.pw)}`, 'Dana K. approved'); toast('Change approved by Dana K. (simulated)'); }}>Approve as second holder (prototype)</button>
+          </div>
+        )}
+        {recDirty && (
+          <div className="flex gap-2 pb-4">
+            <button className={PRIMARY} onClick={() => openModal({ kind: 'recovery' })}>Review and request approval</button>
+            <button className={PILL} onClick={() => setRecDraft(pendingRec ?? rec)}>Discard changes</button>
+          </div>
+        )}
+        {enforcing && (
+          <div className="pt-4">
+            <div className="text-[16px] font-medium text-[var(--color-text)] mb-3">Reset requests</div>
+            <TableWrap head={['Person', 'Request', 'Requested', '']} widths={['35%', '25%', '25%', '15%']}>
+              {requests.length === 0 && <tr><td colSpan={4} className={`${TD} text-center`}>No pending requests.</td></tr>}
+              {requests.map(r => (
+                <tr key={r.id} className="tbl-row-hover">
+                  <td className="px-4 py-[14px] align-middle"><TwoLine title={r.who} /></td>
+                  <td className={TD}>{r.kind}</td>
+                  <td className={TD}>{r.when}</td>
+                  <td className="px-4 py-[14px] align-middle text-right">
+                    <Menu variant="kebab" items={[
+                      { label: 'Approve', onClick: () => openModal({ kind: 'resetReq', req: r }) },
+                      { label: 'Deny', danger: true, icon: <TrashIcon />, onClick: () => { setRequests(l => l.filter(x => x.id !== r.id)); log(`${r.kind} denied for ${r.who}`, 'You'); toast('Request denied'); } },
+                    ]} />
+                  </td>
+                </tr>
+              ))}
+            </TableWrap>
+          </div>
+        )}
       </Section>
       <Section title="Sessions, tokens and users">
         <Setting title="Session timeout" desc="Sign people out after inactivity." control={<Seg value={timeout_} onChange={setTimeout_} options={[['15', '15 min'], ['30', '30 min'], ['60', '1 hour']]} />} />
@@ -410,12 +525,12 @@ export const SecurityCenterPage: React.FC<Props> = ({ isLight, onThemeToggle, me
 
   return (
     <div className="flex flex-col h-full overflow-hidden bg-[var(--color-level1)]">
-      <Topbar isLight={isLight} onThemeToggle={onThemeToggle} />
+      <Topbar isLight={isLight} onThemeToggle={onThemeToggle} onChatOpen={onChatOpen} />
       <div className="flex-1 overflow-y-auto px-7 pb-7">
         <div className="pt-7 mb-4">
           <div>
           <h1 className="text-[30px] font-normal text-[var(--color-text)]">Security Center</h1>
-          <p className="text-[16px] font-normal text-[var(--color-text-secondary)] mt-1 max-w-[80ch]">Your protections, the decisions they make, and who changed what. Policies decide what happens to an action. Enterprise settings define how every account signs in.</p>
+          <p className="text-[16px] font-normal text-[var(--color-text-secondary)] mt-1 max-w-[80ch]">Your protections, the decisions they make, and who changed what. Policies decide what happens to an action. Access controls define how every account signs in.</p>
           </div>
         </div>
         <div className="mr-drawer-tabs !mx-0 mb-5 overflow-x-auto">
@@ -424,21 +539,67 @@ export const SecurityCenterPage: React.FC<Props> = ({ isLight, onThemeToggle, me
         <div className={tab === 'overview' || tab === 'baseline' || tab === 'insights' ? 'mt-[11px]' : ''}>{body}</div>
       </div>
 
-      {modal?.kind === 'tfa' && (
-        <Dialog title="Review impact" onClose={close} confirmLabel="Save setting" onConfirm={() => { log('Required 2FA changed', 'You'); close(); toast('2FA requirement saved and logged'); }}>
-          <p className="text-[14px] text-[var(--color-text)]"><b>14 of 40 users</b> must re-enrol with a new method. {tfaGrace === '0' ? 'Enforced immediately.' : `They have ${tfaGrace} days; reminders go out in-app and by email.`}</p>
-          <TableWrap head={['User', 'Role', 'Current method']}>{[['Priya N.', 'Admin', 'SMS'], ['Marcus T.', 'Approver', 'Authenticator app'], ['Dana K.', 'Admin', 'Email OTP'], ['+ 11 more', '', '']].map(r => <tr key={r[0]}><td className={TD}>{r[0]}</td><td className={TD}>{r[1]}</td><td className={TD}>{r[2]}</td></tr>)}</TableWrap>
-          <Callout tone="warn">1 admin, Dana K., has no phishing-resistant method yet. Saving is allowed because 2 other admins are compliant.</Callout>
+      {modal?.kind === 'login' && (
+        <Dialog title="Review impact" onClose={close} confirmLabel="Confirm" disabled={meLockedOut || meNoPasskey}
+          onConfirm={() => {
+            const fmt = (l: string[]) => l.length ? l.join(', ') : 'No restriction';
+            if ([...login].sort().join() !== [...savedLogin].sort().join()) log(`Login methods changed: ${fmt(savedLogin)} → ${fmt(login)}`, 'You');
+            if (passkey2fa !== savedPasskey2fa) log(`Passkey-only 2FA ${passkey2fa ? 'enabled' : 'disabled'}`, 'You');
+            setSavedLogin(login); setSavedPasskey2fa(passkey2fa); close(); toast('Login settings saved and logged');
+          }}>
+          {meLockedOut && <Callout tone="bad"><b>You'd lock yourself out.</b> You're logged in with {ME.method}, which this setting would block, and you have no other allowed way in. Add {ME.method} to the list, or set up a passkey first.</Callout>}
+          {!meLockedOut && meMethodBlocked && <Callout tone="warn">You're logged in with {ME.method}, which isn't allowed. After saving you'll be asked to verify with a passkey.</Callout>}
+          {meNoPasskey && <Callout tone="bad">Add a passkey to your own account before requiring passkeys.</Callout>}
+          <p className="text-[14px] text-[var(--color-text)]">
+            {blockedLogin > 0 && <><b>{blockedLogin} of 40 people</b> will need to log in another way. </>}
+            {stepUp > 0 && <><b>{stepUp}</b> will be asked to verify with a passkey after logging in. </>}
+            {notEnrolled > 0 && <><b>{notEnrolled}</b> haven't set up a passkey yet. </>}
+            {blockedLogin === 0 && stepUp === 0 && 'No one is affected.'}
+          </p>
+          <TableWrap head={['User', 'Role', 'Logs in with', 'What happens']}>
+            {[['Marcus T.', 'Approver', 'Email + password'], ['Dana K.', 'Admin', 'Email + password'], ['d.kim', 'Approver', 'Google'], ['j.alvarez', 'Viewer', 'Email + password']].map(r => {
+              const allowed = login.length === 0 || login.includes(r[2]);
+              const what = !allowed ? 'Must log in another way' : passkeyOnly && r[2] !== 'Passkey' ? 'Passkey verification after login' : 'No change';
+              return <tr key={r[0]}><td className={TD}>{r[0]}</td><td className={TD}>{r[1]}</td><td className={TD}>{r[2]}</td><td className={TD}>{what}</td></tr>;
+            })}
+          </TableWrap>
+          <Plain>People with an active session are challenged on their next request. They can't keep going in place.</Plain>
         </Dialog>
       )}
-      {modal?.kind === 'force' && (() => { const u = modal.user; const priv = u[1] !== 'Viewer'; return (
-        <Dialog title={`Force password reset for ${u[0]}?`} onClose={close} confirmLabel={priv ? 'Request approval' : 'Send reset link'} disabled={!reason.trim() || !verified}
-          onConfirm={() => { setForced(f => ({ ...f, [u[0]]: true })); log(`Forced password reset for ${u[0]}`, 'You · reset link sent'); close(); toast('Reset link sent. Active sessions revoked.'); }}>
-          <p className="text-[14px] text-[var(--color-text)]">Their password is <b>{ageTxt(u[2])}</b> old. They'll get a time-limited link, and their active sessions and API tokens are revoked. 2FA still applies after the reset.</p>
-          {priv && <Callout tone="warn">{u[1]} accounts need approval from a second admin before the link is sent.</Callout>}
-          <div><label className="kyc-form-label">Reason (required)</label><input className="kyc-form-input" value={reason} onChange={e => setReason(e.target.value)} placeholder="e.g. Password age exceeds policy" /></div>
-          <label className="flex items-center gap-2 text-[14px] text-[var(--color-text)]"><input type="checkbox" className="mr-check" checked={verified} onChange={e => setVerified(e.target.checked)} />I verified this request outside the app</label>
-        </Dialog>); })()}
+      {modal?.kind === 'recovery' && (
+        <Dialog title="Request approval" onClose={close} confirmLabel="Confirm" disabled={needsHolders}
+          onConfirm={() => { setPendingRec(recDraft); log(`Credential recovery change requested: 2FA resets ${modeLabel(recDraft.twofa)}, password resets ${modeLabel(recDraft.pw)}`, 'You · waiting for a second holder'); close(); toast('Sent to a second credential recovery holder for approval'); }}>
+          {needsHolders && <Callout tone="bad"><b>Add another holder first.</b> Admin-only resets need at least 2 active credential recovery holders, and you have {holders.length}.</Callout>}
+          <p className="text-[14px] text-[var(--color-text)]">This change affects every person in this enterprise:</p>
+          <ul className="list-disc pl-5 text-[14px] text-[var(--color-text)] flex flex-col gap-1">
+            <li>2FA resets: {modeLabel(recDraft.twofa)}{recDraft.twofa === 'admin' && recDraft.cooling ? `, with a ${recDraft.delay}-hour cooling-off delay` : ''}</li>
+            <li>Password resets: {modeLabel(recDraft.pw)}</li>
+          </ul>
+          <Plain>A second credential recovery holder has to approve it. Until they do, the current setting stays in place. BitGo Support won't be able to reset covered people's credentials once it takes effect.</Plain>
+        </Dialog>
+      )}
+      {modal?.kind === 'holders' && (
+        <Dialog title="Manage holders" onClose={close} confirmLabel="Confirm"
+          disabled={JSON.stringify([...holdersDraft].sort()) === JSON.stringify([...holders].sort()) || (enforcing && holdersDraft.length < 2)}
+          onConfirm={() => { setHolders(holdersDraft); log('Credential recovery holders changed', `You · ${holdersDraft.join(', ')}`); close(); toast('Holders updated'); }}>
+          <p className="text-[14px] text-[var(--color-text-secondary)]">Choose who can approve password and 2FA resets. Holders can't reset their own credentials.</p>
+          {enforcing && holdersDraft.length < 2 && <Callout tone="bad">Admin-only resets are on, so at least 2 holders are required. The last holder can't be removed.</Callout>}
+          <div className="flex flex-col gap-1">
+            {PEOPLE.map(n => (
+              <label key={n} className="flex items-center gap-3 py-2 text-[16px] text-[var(--color-text)] cursor-pointer">
+                <input type="checkbox" className="mr-check" checked={holdersDraft.includes(n)} onChange={() => setHoldersDraft(l => l.includes(n) ? l.filter(x => x !== n) : [...l, n])} />{n}
+              </label>
+            ))}
+          </div>
+        </Dialog>
+      )}
+      {modal?.kind === 'resetReq' && (
+        <Dialog title={`Approve ${modal.req.kind.toLowerCase()}?`} onClose={close} confirmLabel="Confirm"
+          onConfirm={() => { const r = modal.req; setRequests(l => l.filter(x => x.id !== r.id)); log(`${r.kind} approved for ${r.who}`, 'You · reset link sent'); close(); toast('Approved. A reset link was sent.'); }}>
+          <p className="text-[14px] text-[var(--color-text)]">{modal.req.who} asked for a {modal.req.kind.toLowerCase()}. They'll get a reset link. You won't see or set anything.</p>
+          {modal.req.kind === 'Password reset' && <Plain>If they have spending permissions on any wallets, resetting the password means a wallet administrator has to re-add them to those wallets. People without spending permissions keep their current access.</Plain>}
+        </Dialog>
+      )}
       {modal?.kind === 'ip' && (
         <Dialog title="Add trusted IP" onClose={close} confirmLabel="Add IP" disabled={!ipForm.label.trim() || !ipForm.cidr.trim()}
           onConfirm={() => { setIps(l => [...l, [ipForm.label, ipForm.cidr, 'UI login', 'You', 'Never', 'Log-only']]); log(`Trusted IP added: ${ipForm.label} (log-only)`, 'You'); close(); toast('IP added in log-only mode'); }}>

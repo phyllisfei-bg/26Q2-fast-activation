@@ -2480,6 +2480,9 @@ body.light-mode .filter-chip.active { background: #CBD8FF; border-color: #5C84FC
   font-size: 14px; color: var(--color-text); font-family: inherit;
 }
 .search-field-input::placeholder { color: var(--color-text-muted); }
+/* Multiselect input: same field, 8px radius, chips are 30px tall */
+.search-field.multi { border-radius: 8px; align-items: center; padding: 5px 12px; min-height: 42px; }
+.search-field.multi .search-field-input { height: 30px; }
 
 /* Invite trigger: single row; overflowing chips collapse into a "+N" chip */
 .kyc-role-ms-trigger.inv-trigger { align-items: center; gap: 8px; }
@@ -2719,10 +2722,9 @@ body.light-mode .mr-btn-tonal:hover { background: #ECECEC; }
 /* Search row */
 .mr-rm-search-row { display: flex; align-items: center; gap: 12px; padding: 22px 28px 0; }
 .mr-rm-search-row .search-field { flex: 1; }
-.mr-rm-chip {
-  display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 6px 0 12px;
-  background: var(--color-level3); border-radius: 8px; font-size: 13px; color: var(--color-text);
-}
+/* Selected-item token: the table pill surface (.mr-badge.neutral — 12px, outlined, no fill), optional avatar */
+.mr-rm-chip { gap: 6px; height: 24px; padding: 0 6px 0 10px; }
+.mr-rm-chip .mr-avatar { margin-left: -4px; }
 .mr-rm-chip button {
   display: inline-flex; border: none; background: transparent; color: var(--color-text-muted);
   cursor: pointer; padding: 2px; border-radius: 50%;
@@ -2761,11 +2763,11 @@ body.light-mode .mr-btn-tonal:hover { background: #ECECEC; }
 .mr-rm-role:hover { background: var(--color-level2); }
 .mr-rm-role-main { min-width: 0; }
 .mr-rm-role-title { display: flex; align-items: center; gap: 8px; }
-.mr-rm-role-name { font-size: 15px; font-weight: 600; color: var(--color-text); }
+.mr-rm-role-name { font-size: 16px; font-weight: 400; color: var(--color-text); }
 .mr-rm-role-meta { font-size: 13.5px; color: var(--color-text-secondary); margin-top: 3px; }
 /* member rows (Manage Members modal) — avatar + name + email */
 .mr-rm-member-main { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.mr-rm-member-name { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; color: var(--color-text); }
+.mr-rm-member-name { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 400; color: var(--color-text); }
 .mr-rm-member-email { font-size: 13.5px; color: var(--color-text-secondary); margin-top: 1px; }
 
 /* hover icon CTAs — space is always reserved so the text never shifts */

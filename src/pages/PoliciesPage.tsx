@@ -23,6 +23,7 @@ const THBLANK = `px-4 py-3 bg-[#F5F6F7] border-b border-[var(--color-border)] ${
 const TD = 'px-4 py-[14px] align-middle';
 
 interface Props {
+  onChatOpen?: () => void;
   isLight: boolean;
   onThemeToggle: () => void;
   /** Render inside another page (Security Center): no topbar / page title, parent owns scrolling. */
@@ -34,7 +35,7 @@ interface Props {
   onEvent?: (title: string, meta: string) => void;
 }
 
-export const PoliciesPage: React.FC<Props> = ({ isLight, onThemeToggle, embedded, policies: policiesProp, onPoliciesChange, onEvent }) => {
+export const PoliciesPage: React.FC<Props> = ({ isLight, onThemeToggle, onChatOpen, embedded, policies: policiesProp, onPoliciesChange, onEvent }) => {
   const [tab, setTab] = useState<Tab>(embedded ? 'all' : 'transactions');
   const [localPolicies, setLocalPolicies] = useState<SentencePolicy[]>(VISIBLE_POLICIES);
   const policies = policiesProp ?? localPolicies;
@@ -89,13 +90,13 @@ export const PoliciesPage: React.FC<Props> = ({ isLight, onThemeToggle, embedded
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
             <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
           </svg>
-          New Policy
+          Create New
         </button>
   );
 
   return (
     <div className={embedded ? '' : 'flex flex-col h-full overflow-hidden bg-[var(--color-level1)]'}>
-      {!embedded && <Topbar isLight={isLight} onThemeToggle={onThemeToggle} />}
+      {!embedded && <Topbar isLight={isLight} onThemeToggle={onThemeToggle} onChatOpen={onChatOpen} />}
 
       <div className={embedded ? '' : 'flex-1 overflow-y-auto px-7 pb-7'}>
         {/* Page header */}
@@ -115,7 +116,7 @@ export const PoliciesPage: React.FC<Props> = ({ isLight, onThemeToggle, embedded
         {!embedded && (
         <div>
         <div className="mr-drawer-tabs !mx-0">
-          {([['transactions', 'Transactions'], ['administrative', 'Administrative']] as ['transactions' | 'administrative', string][]).map(([id, label]) => (
+          {([['transactions', 'Transactions'], ['administrative', 'Administration']] as ['transactions' | 'administrative', string][]).map(([id, label]) => (
             <div key={id} className={`mr-drawer-tab${tab === id ? ' active' : ''}`} onClick={() => setTab(id)}>
               {label} <span className="text-[12px] text-[var(--color-text-muted)] ml-1">{count(id)}</span>
             </div>
@@ -126,7 +127,7 @@ export const PoliciesPage: React.FC<Props> = ({ isLight, onThemeToggle, embedded
 
         {/* Filter chips + search row — sticky while rows scroll */}
         <div className={`sticky top-0 z-20 bg-[var(--color-level1)] flex items-center ${embedded ? 'gap-3' : 'justify-between gap-4'} h-14`}>
-          <FilterChips filters={[...(embedded ? [{ label: 'Type', options: ['All', 'Transactions', 'Administrative'], defaultValue: 'All', onSelect: (o: string) => setTab(o === 'All' ? 'all' : o === 'Transactions' ? 'transactions' : 'administrative') }] : []), { label: 'Set By', options: ['BitGo', 'Your enterprise', 'Your organization'] }, { label: 'Status', options: ['Locked', 'Unlocked', 'Pending approval', 'Planned'] }]} />
+          <FilterChips filters={[...(embedded ? [{ label: 'Type', options: ['All', 'Transactions', 'Administration'], defaultValue: 'All', onSelect: (o: string) => setTab(o === 'All' ? 'all' : o === 'Transactions' ? 'transactions' : 'administrative') }] : []), { label: 'Set By', options: ['BitGo', 'Your enterprise', 'Your organization'] }, { label: 'Status', options: ['Locked', 'Unlocked', 'Pending approval', 'Planned'] }]} />
           <div className="w-[220px] shrink-0">
             <SearchField value={search} onChange={setSearch} placeholder="Search" />
           </div>

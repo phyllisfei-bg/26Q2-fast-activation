@@ -498,6 +498,18 @@ export const SAMPLE_MEMBERS: Member[] = _memberNames.map((name, i) => {
   return base;
 });
 
+// Member the AI chat's "assign roles" flow targets (existing member with a single role).
+SAMPLE_MEMBERS.push({
+  id: 'm_priya',
+  name: 'Priya Raman',
+  email: 'priya.raman@acme.com',
+  status: 'active',
+  joinedAt: 'Sep 2, 2026, 9:12 AM',
+  userId: 'a91c07…a91c07',
+  roleIds: ['wallet_viewer'],
+  avatarColor: 'av-purple',
+});
+
 // ── Wallet callouts ───────────────────────────────────────────────────
 
 export type CalloutType = 'info' | 'workflow';

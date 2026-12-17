@@ -3,6 +3,9 @@
 // plain rich text, data-insight cards, tables, and charts — each with
 // an expandable step-by-step "thought process".
 
+import type { Member } from '../types';
+import { SAMPLE_ROLES } from '../types';
+
 export interface ThoughtStep {
   header: string;
   desc: string;
@@ -57,9 +60,10 @@ export type Block =
       kind: 'approvalGate';
       title: string;
       subtext: string;
-      buttons: { label: string; effect?: 'navigate' | 'consolidateManual' | 'consolidateAuto'; stop?: boolean }[];
+      buttons: { label: string; effect?: 'navigate' | 'navigateAdmin' | 'consolidateManual' | 'consolidateAuto' | 'assignManual' | 'assignAuto'; stop?: boolean }[];
       approvedThought: ThoughtStep[];
       notify?: string;   // notification to raise once the gate continues
+      auto?: boolean;    // no pinned card — run `buttons[0].effect` immediately (the user's prompt was the approval)
     }
   // Clickable follow-up prompts that continue the conversation.
   | { kind: 'quickReplies'; replies: string[] };
@@ -70,9 +74,19 @@ export function isInteractive(kind: Block['kind']): boolean {
   return (INTERACTIVE_KINDS as readonly string[]).includes(kind);
 }
 
+// A decision card shown once a response has concluded. Clicking a button
+// auto-sends `prompt` as the user's next message.
+export interface NextAction {
+  title: string;
+  subtext: string;
+  buttons: { label: string; prompt: string }[];
+}
+
 export interface AIResponse {
   thought: ThoughtStep[];
   blocks: Block[];
+  assign?: AssignTarget;     // assign-roles request this response is about (drives the Admin Console automation)
+  nextAction?: NextAction;   // pinned above the composer after the response concludes
   thinkMs?: number;   // override the thinking-window duration (default 15000)
 }
 
@@ -246,21 +260,22 @@ const RESPONSE_POLICIES: AIResponse = {
   ],
 };
 
-// Whitelist flow — one continuous turn with two approval gates: open the page,
-// then consolidate. Each gate pauses the response (inline "Thinking…" + pinned
-// Approve/Deny), and on approval streams a second thought and continues.
+// Whitelist flow — two turns.
+// Turn 1: the permission ask is part of the AI's reasoning; approving opens the
+// page, the AI continues thinking, shares the analysis and concludes with a
+// "next action" card. Turn 2: clicking that card auto-sends a prompt and the AI
+// runs the consolidation.
 const RESPONSE_WHITELIST: AIResponse = {
   thinkMs: 2000,
   thought: [
-    { header: 'Locating your whitelist destinations', desc: 'Finding the right page for your request.' },
+    { header: 'Locating your whitelist destinations', desc: 'Your whitelisted withdrawal destinations live on the Whitelist Destinations page.' },
+    { header: 'Requesting access to the page', desc: 'I need your approval to open it and review them with you.' },
   ],
   blocks: [
-    { kind: 'paragraph', spans: ['Your whitelisted withdrawal destinations live on the Whitelist Destinations page.'] },
-    { kind: 'paragraph', spans: ['Do you want me to open it and review them with you?'] },
     {
       kind: 'approvalGate',
-      title: 'Open Whitelist Destinations',
-      subtext: 'I can open your Whitelist Destinations and take a look with you.',
+      title: 'Navigate to page: Whitelist Destinations',
+      subtext: 'I need your approval to go to the target page. If you deny, I can still continue the analysis here in chat whenever you wish.',
       buttons: [
         { label: 'Approve', effect: 'navigate' },
         { label: 'Deny', stop: true },
@@ -268,9 +283,9 @@ const RESPONSE_WHITELIST: AIResponse = {
       approvedThought: [
         { header: 'Permission granted from user', desc: 'You approved me to open the page — continuing your original request.' },
         { header: 'Opening Whitelist Destinations', desc: 'Loading your addresses and grouping them by label.' },
+        { header: 'Analyzing destinations', desc: 'Checking status and comparing labels across all 18 addresses.' },
       ],
     },
-    // ── after approval: the insight ──
     {
       kind: 'dataCards',
       cards: [
@@ -283,21 +298,66 @@ const RESPONSE_WHITELIST: AIResponse = {
     { kind: 'paragraph', spans: ['All 18 destinations are ', { mono: 'Active' }, ' — every address is ready to receive withdrawals.'] },
     { kind: 'heading', text: 'Worth noticing', underline: true },
     { kind: 'paragraph', spans: ['3 addresses are each saved under several different labels — for example, one USDC treasury address appears under 11 labels. During a withdrawal these show up as separate entries, so it is easy to pick the wrong one.'] },
-    { kind: 'paragraph', spans: ['Do you want me to consolidate each address to a single, clear label?'] },
+  ],
+  nextAction: {
+    title: 'Consolidate duplicate addresses',
+    subtext: 'Merge each duplicated address into one clear label.',
+    buttons: [
+      { label: 'Consolidate manually', prompt: 'Consolidate manually' },
+      { label: 'Consolidate automatically', prompt: 'Consolidate automatically' },
+    ],
+  },
+};
+
+// Manual: the user takes over, so the AI-assisted workflow ends here — acknowledge it
+// in the reasoning, then hand over a checklist. No page-completion wait, no summary.
+const RESPONSE_CONSOLIDATE_MANUAL: AIResponse = {
+  thinkMs: 1500,
+  thought: [
+    { header: 'Noting your decision', desc: 'You chose to consolidate the labels yourself, so I will stop making changes.' },
+    { header: 'Handing over to you', desc: 'Ending the assisted workflow and preparing a short checklist.' },
+  ],
+  blocks: [
     {
       kind: 'approvalGate',
+      auto: true,
       title: 'Consolidate duplicate addresses',
-      subtext: 'Merge each duplicated address into one clear label.',
-      buttons: [
-        { label: 'Consolidate manually', effect: 'consolidateManual' },
-        { label: 'Consolidate automatically', effect: 'consolidateAuto' },
+      subtext: '',
+      buttons: [{ label: 'Consolidate', effect: 'consolidateManual' }],
+      approvedThought: [],
+    },
+    { kind: 'paragraph', spans: ['Got it — you will consolidate the labels yourself. Here is a checklist for the 3 addresses:'] },
+    {
+      kind: 'bullets',
+      items: [
+        { bold: 'Open a flagged address', rest: ' — start with the one that has the most labels.' },
+        { bold: 'Choose one label to keep', rest: ' — pick the clearest name, e.g. "Treasury – USDC".' },
+        { bold: 'Remove the other labels', rest: ' — so only one entry remains for that address.' },
+        { bold: 'Check the result', rest: ' — the address should now show a single label.' },
+        { bold: 'Repeat for the rest', rest: ' — until all 3 addresses are done.' },
       ],
+    },
+    { kind: 'followup', text: 'Ask me anytime if you want me to take over.' },
+  ],
+};
+
+const RESPONSE_CONSOLIDATE_AUTO: AIResponse = {
+  thinkMs: 1500,
+  thought: [
+    { header: 'Reading your choice', desc: 'You asked me to consolidate the duplicate addresses automatically.' },
+  ],
+  blocks: [
+    {
+      kind: 'approvalGate',
+      auto: true,
+      title: 'Consolidate duplicate addresses',
+      subtext: '',
+      buttons: [{ label: 'Consolidate', effect: 'consolidateAuto' }],
       approvedThought: [
         { header: 'Consolidating addresses', desc: 'Merging duplicate labels across your whitelist destinations.' },
       ],
       notify: 'Consolidation completed.',
     },
-    // ── after consolidation: summary ──
     { kind: 'heading', text: 'Summary of this request' },
     {
       kind: 'bullets',
@@ -396,13 +456,204 @@ const RESPONSE_CHART: AIResponse = {
   ],
 };
 
+// ─── Assign-roles flow ──────────────────────────────────────────────
+// Built per request from the live member list so the name/email always match a real
+// member. Turn 1: ask to open the Admin Console, find the member and the staged change,
+// then offer "send manually / automatically". Turn 2: the AI walks the Manage Roles modal
+// up to the final Save; automatically it also presses Save, manually the user does.
+export interface AssignTarget { email: string; name: string; roleIds: string[]; inAdmin?: boolean }
+
+export interface PickCtx {
+  members: Member[];                    // live organization member list
+  lastAssign?: AssignTarget | null;     // target of the most recent assign-roles request
+  inAdminConsole?: boolean;             // the user is already on the Admin Console (skip the navigate step)
+}
+
+const roleNames = (ids: string[]) => ids.map(id => SAMPLE_ROLES.find(r => r.id === id)?.name ?? id);
+const joinList = (xs: string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+const plainName = (n: string) => n.replace(/\s*\(.*\)/, '').trim().toLowerCase();
+
+const ROLE_ALIASES: Record<string, string> = { 'org admin': 'org_admin' };
+
+function assignRolesResponse(member: Member, toAdd: string[], inAdmin: boolean): AIResponse {
+  const adding = roleNames(toAdd);
+  const current = roleNames(member.roleIds);
+  const target: AssignTarget = { email: member.email, name: member.name, roleIds: toAdd, inAdmin };
+  return {
+    thinkMs: 2000,
+    assign: target,
+    thought: [
+      { header: 'Understanding your request', desc: `Assign ${member.email} the ${joinList(adding)} role${adding.length > 1 ? 's' : ''}.` },
+      inAdmin
+        ? { header: 'Checking current access', desc: `You are already in the Admin Console. ${member.name} currently has ${current.length ? joinList(current) : 'no roles'}.` }
+        : { header: 'Requesting access to the page', desc: 'Roles are managed in the Admin Console, so I need your approval to open it.' },
+    ],
+    blocks: [
+      ...(inAdmin ? [] : [{
+        kind: 'approvalGate',
+        title: 'Navigate to page: Admin Console',
+        subtext: 'I need your approval to go to the target page. If you deny, I can still walk you through the steps here in chat.',
+        buttons: [
+          { label: 'Approve', effect: 'navigateAdmin' },
+          { label: 'Deny', stop: true },
+        ],
+        approvedThought: [
+          { header: 'Permission granted from user', desc: 'You approved me to open the Admin Console — continuing your request.' },
+          { header: 'Opening Admin Console', desc: `Loading Members and looking up ${member.email}.` },
+          { header: 'Checking current access', desc: `${member.name} currently has ${current.length ? joinList(current) : 'no roles'}.` },
+        ],
+      } satisfies Block]),
+      { kind: 'heading', text: 'Role change' },
+      {
+        kind: 'bullets',
+        items: [
+          { bold: 'Member', rest: ` — ${member.name} (${member.email})` },
+          { bold: 'Current roles', rest: ` — ${current.length ? current.join(', ') : 'None'}` },
+          { bold: 'Adding', rest: ` — ${adding.join(', ')}` },
+        ],
+      },
+      ...(toAdd.includes('org_admin')
+        ? [{ kind: 'paragraph' as const, spans: ['Organization Admin can manage users, roles, and access permissions, so this change gives ' + member.name.split(' ')[0] + ' broad control. I can fill in the change up to the final Save.'] }]
+        : [{ kind: 'paragraph' as const, spans: ['I can fill in the change up to the final Save.'] }]),
+    ],
+    nextAction: {
+      title: `Assign roles to ${member.name}`,
+      subtext: 'I will open Manage Roles and set everything up. Choose who presses the final Save Changes.',
+      buttons: [
+        { label: 'Send manually', prompt: 'Send manually' },
+        { label: 'Send automatically', prompt: 'Send automatically' },
+      ],
+    },
+  };
+}
+
+// Manual: the AI fills in the modal, the user presses Save Changes (the page confirms with a snackbar).
+function assignManualResponse(t: AssignTarget): AIResponse {
+  const names = roleNames(t.roleIds);
+  const spans: Span[] = [];
+  names.forEach((n, i) => { if (i) spans.push(i === names.length - 1 ? ' and ' : ', '); spans.push({ mono: n }); });
+  return {
+    thinkMs: 1500,
+    assign: t,
+    thought: [{ header: 'Noting your decision', desc: 'You will press the final Save Changes yourself.' }],
+    blocks: [
+      {
+        kind: 'approvalGate', auto: true, title: 'Assign roles', subtext: '',
+        buttons: [{ label: 'Assign', effect: 'assignManual' }],
+        approvedThought: [
+          { header: 'Opening Manage Roles', desc: `Selecting ${t.name} and opening their role assignments.` },
+          { header: 'Staging the new roles', desc: `Adding ${joinList(names)}, stopping before Save Changes.` },
+        ],
+      },
+      { kind: 'paragraph', spans: [`Everything is set up for ${t.name}: `, ...spans, ` ${names.length > 1 ? 'are' : 'is'} staged.`] },
+      { kind: 'paragraph', spans: ['Review the list, then click ', { mono: 'Save Changes' }, ' to send it.'] },
+      { kind: 'followup', text: 'Ask me anytime if you want me to take over.' },
+    ],
+  };
+}
+
+// Automatic: the AI also presses Save Changes; the confirmation shows in the chat.
+function assignAutoResponse(t: AssignTarget): AIResponse {
+  const names = roleNames(t.roleIds);
+  return {
+    thinkMs: 1500,
+    assign: t,
+    thought: [{ header: 'Reading your choice', desc: 'You asked me to send the role assignment for you.' }],
+    blocks: [
+      {
+        kind: 'approvalGate', auto: true, title: 'Assign roles', subtext: '',
+        buttons: [{ label: 'Assign', effect: 'assignAuto' }],
+        approvedThought: [
+          { header: 'Opening Manage Roles', desc: `Selecting ${t.name} and opening their role assignments.` },
+          { header: 'Assigning roles', desc: `Adding ${joinList(names)}.` },
+          { header: 'Saving changes', desc: 'Pressing Save Changes to send the update.' },
+        ],
+        notify: `Roles updated for ${t.name}.`,
+      },
+      { kind: 'heading', text: 'Summary of this request' },
+      {
+        kind: 'bullets',
+        items: [
+          t.inAdmin
+            ? { bold: 'Found member', rest: ` — ${t.name} (${t.email}).` }
+            : { bold: 'Opened Admin Console', rest: ` — found ${t.name} (${t.email}).` },
+          { bold: 'Assigned roles', rest: ` — added ${joinList(names)}.` },
+          { bold: 'Saved', rest: ' — the new access is active.' },
+        ],
+      },
+      { kind: 'followup', text: 'Is there anything else you need?' },
+    ],
+  };
+}
+
+// The requested person isn't a member: say so and point to the invite flow.
+function notInOrgResponse(who: string): AIResponse {
+  return {
+    thinkMs: 1500,
+    thought: [
+      { header: 'Understanding your request', desc: `You want to assign roles to ${who}.` },
+      { header: 'Checking the member list', desc: `No member in your organization matches ${who}.` },
+    ],
+    blocks: [
+      { kind: 'paragraph', spans: [{ mono: who }, ' is not in your organization. To assign them roles, you need to invite them first.'] },
+    ],
+  };
+}
+
+function askWhoResponse(): AIResponse {
+  return {
+    thinkMs: 1200,
+    thought: [{ header: 'Understanding your request', desc: 'I need to know who to assign roles to and which roles to assign.' }],
+    blocks: [
+      { kind: 'paragraph', spans: ['Which member and which roles? For example: ', { mono: 'Assign jane.doe@yourorg.com to Wallet Admin' }, '.'] },
+    ],
+  };
+}
+
+/** Resolve an assign-roles request against the live member list. */
+function resolveAssign(prompt: string, ctx: PickCtx): AIResponse {
+  const p = prompt.toLowerCase();
+  const email = prompt.match(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/)?.[0];
+  let member: Member | undefined;
+  let who: string | undefined;
+  if (email) {
+    who = email;
+    member = ctx.members.find(m => m.email.toLowerCase() === email.toLowerCase());
+  } else {
+    member = ctx.members.find(m => p.includes(plainName(m.name)));
+    if (!member) {
+      who = prompt.match(/assign\s+(?:the\s+)?roles?\s+(?:to|for)\s+(.+?)(?:\s+(?:as|with)\b|[:.?!]|$)/i)?.[1]?.trim()
+        ?? prompt.match(/assign\s+(?!roles?\b)(.+?)\s+(?:to|as|with)\b/i)?.[1]?.trim();
+    }
+  }
+  if (!member) return who ? notInOrgResponse(who) : askWhoResponse();
+
+  const wanted = SAMPLE_ROLES.filter(r => p.includes(r.name.toLowerCase())).map(r => r.id);
+  Object.entries(ROLE_ALIASES).forEach(([alias, id]) => { if (p.includes(alias) && !wanted.includes(id)) wanted.push(id); });
+  if (wanted.length === 0) return askWhoResponse();
+  const toAdd = wanted.filter(id => !member!.roleIds.includes(id));
+  if (toAdd.length === 0) {
+    return {
+      thinkMs: 1200,
+      thought: [{ header: 'Checking current access', desc: `${member.name} already has ${joinList(roleNames(wanted))}.` }],
+      blocks: [{ kind: 'paragraph', spans: [`${member.name} already has ${joinList(roleNames(wanted))}, so there is nothing to change.`] }],
+    };
+  }
+  return assignRolesResponse(member, toAdd, !!ctx.inAdminConsole);
+}
+
 const VARIANTS: AIResponse[] = [RESPONSE_TEXT, RESPONSE_DATA, RESPONSE_TABLE, RESPONSE_CHART];
 
 // Pick a response: keyword-driven when possible, else rotate through variants.
 // Word boundaries prevent false matches (e.g. "growth" containing "row").
-export function pickResponse(prompt: string, turn: number): AIResponse {
+export function pickResponse(prompt: string, turn: number, ctx: PickCtx = { members: [] }): AIResponse {
   const p = prompt.toLowerCase();
   if (/what can you do|what do you do|capabilities|what can this|how can you help/.test(p)) return RESPONSE_CAPABILITIES;
+  if (/^consolidate manually$/.test(p.trim())) return RESPONSE_CONSOLIDATE_MANUAL;
+  if (/^consolidate automatically$/.test(p.trim())) return RESPONSE_CONSOLIDATE_AUTO;
+  if (ctx.lastAssign && /^send manually$/.test(p.trim())) return assignManualResponse(ctx.lastAssign);
+  if (ctx.lastAssign && /^send automatically$/.test(p.trim())) return assignAutoResponse(ctx.lastAssign);
+  if (/\bassign\b.*\b(roles?|admin)\b|organization admin|wallet admin/.test(p)) return resolveAssign(prompt, ctx);
   if (/\bdestinations?\b|whitelist|consolidat|duplicate address/.test(p)) return RESPONSE_WHITELIST;
   if (/\b(deposit|deposits|fund|funding|add funds)\b/.test(p)) return RESPONSE_DEPOSIT;
   if (/\b(polic(y|ies)|recommend|recommendation|compliance|approval|whitelist|controls?)\b/.test(p)) return RESPONSE_POLICIES;
