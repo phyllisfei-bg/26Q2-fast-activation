@@ -1,10 +1,13 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { Topbar }     from '../components/Topbar';
 import { Portfolio }  from '../components/Portfolio';
 import { GetStarted } from '../components/GetStarted';
 import { ForYou }     from '../components/ForYou';
 import { Balances }   from '../components/Balances';
 import { TradeCard }  from '../components/TradeCard';
+import { WalletsSection } from '../components/holdings/WalletsSection';
+import { LinkAccountsSection } from '../components/holdings/LinkAccountsSection';
+import { useNavVersion } from '../hooks/useNavVersion';
 import type { TaskId, UserRole } from '../types';
 
 interface DashboardProps {
@@ -21,6 +24,8 @@ interface DashboardProps {
   onOpenDeposit?:     (tab?: 'cash' | 'crypto') => void;
   onTradeDone?:       () => void;
   onChatOpen?:        () => void;
+  gsDismissed?:       boolean;
+  onGsDismiss?:       () => void;
 }
 
 export const Dashboard: React.FC<DashboardProps> = ({
@@ -33,17 +38,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
   onOpenDeposit,
   onTradeDone,
   onChatOpen,
+  gsDismissed = false,
+  onGsDismiss,
 }) => {
-  const [gsDismissed, setGsDismissed] = useState(false);
-
-  // Reset dismissed state when role changes so the card re-appears
-  const prevRoleRef = React.useRef(role);
-  React.useEffect(() => {
-    if (prevRoleRef.current !== role) {
-      setGsDismissed(false);
-      prevRoleRef.current = role;
-    }
-  }, [role]);
+  const newNav = useNavVersion() === 'new';
 
   return (
     <>
@@ -58,7 +56,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               doneTasks={doneTasks}
               onLaunch={onGsLaunch}
               allDone={allDone}
-              onDismiss={() => setGsDismissed(true)}
+              onDismiss={onGsDismiss}
             />
           </div>
         )}
@@ -69,7 +67,14 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
             <ForYou allDone={allDone} />
 
-            <Balances onDeposit={() => onOpenDeposit?.()} />
+            {newNav ? (
+              <>
+                <WalletsSection variant="overview" />
+                <LinkAccountsSection variant="overview" />
+              </>
+            ) : (
+              <Balances onDeposit={() => onOpenDeposit?.()} />
+            )}
           </div>
 
           <TradeCard

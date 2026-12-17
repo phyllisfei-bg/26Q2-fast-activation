@@ -1,7 +1,10 @@
 import React, { useState, useRef, useEffect } from 'react';
 import ReactDOM from 'react-dom';
+import { useNavVersion } from '../hooks/useNavVersion';
+import { NavVersionToggle } from './NavVersionToggle';
+import { SidebarV2 } from './SidebarV2';
 
-type SecuritySubPage = 'policies' | 'destinations' | 'activity-log' | 'roles';
+export type SecuritySubPage = 'policies' | 'destinations' | 'activity-log' | 'roles';
 type MoreMenu = 'liquidity' | 'security';
 
 /* Official BitGo shield logo (public/bitgo-logo.png). */
@@ -13,7 +16,7 @@ const BitGoLogo: React.FC<{ h?: number }> = ({ h = 24 }) => (
   />
 );
 
-interface SidebarProps {
+export interface SidebarProps {
   variant?: 'default' | 'admin';
   activeItem?: 'home' | 'portfolio' | 'earn' | 'trade' | 'security';
   activeSecurity?: SecuritySubPage;
@@ -96,7 +99,7 @@ const SearchNavItem: React.FC<{ onSearchOpen?: () => void }> = ({ onSearchOpen }
   </div>
 );
 
-export const Sidebar: React.FC<SidebarProps> = ({
+const SidebarClassic: React.FC<SidebarProps> = ({
   variant = 'default',
   activeItem = 'home',
   activeSecurity,
@@ -303,6 +306,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </nav>
 
       <div className="sidebar-footer">
+        <NavVersionToggle />
         {/* Help — lifebuoy */}
         <NavItem
           icon={<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><circle cx="12" cy="12" r="4" /><line x1="4.93" y1="4.93" x2="9.17" y2="9.17" /><line x1="14.83" y1="14.83" x2="19.07" y2="19.07" /><line x1="14.83" y1="9.17" x2="19.07" y2="4.93" /><line x1="4.93" y1="19.07" x2="9.17" y2="14.83" /></svg>}
@@ -311,4 +315,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </div>
     </aside>
   );
+};
+
+/** Picks the current or redesigned nav; admin console always uses the classic layout. */
+export const Sidebar: React.FC<SidebarProps> = (props) => {
+  const version = useNavVersion();
+  if (props.variant !== 'admin' && version === 'new') return <SidebarV2 {...props} />;
+  return <SidebarClassic {...props} />;
 };
