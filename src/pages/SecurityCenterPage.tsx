@@ -211,9 +211,9 @@ const POP = { email: 24, Google: 12, 'Enterprise SSO': 3, Passkey: 1, passkeyEnr
 
 type ModalState = { kind: 'recovery' } | { kind: 'holders' } | { kind: 'resetReq'; req: typeof RESET_REQUESTS[number] } | { kind: 'login' } | { kind: 'ip' } | null;
 
-interface Props { isLight: boolean; onThemeToggle: () => void; membersApi: MembersRolesApi }
+interface Props { isLight: boolean; onThemeToggle: () => void; membersApi: MembersRolesApi; onChatOpen?: () => void }
 
-export const SecurityCenterPage: React.FC<Props> = ({ isLight, onThemeToggle, membersApi }) => {
+export const SecurityCenterPage: React.FC<Props> = ({ isLight, onThemeToggle, membersApi, onChatOpen }) => {
   const [tab, setTab] = useState<Tab>('overview');
   const [modal, setModal] = useState<ModalState>(null);
   const [policies, setPolicies] = useState<SentencePolicy[]>(VISIBLE_POLICIES);
@@ -525,7 +525,7 @@ export const SecurityCenterPage: React.FC<Props> = ({ isLight, onThemeToggle, me
 
   return (
     <div className="flex flex-col h-full overflow-hidden bg-[var(--color-level1)]">
-      <Topbar isLight={isLight} onThemeToggle={onThemeToggle} />
+      <Topbar isLight={isLight} onThemeToggle={onThemeToggle} onChatOpen={onChatOpen} />
       <div className="flex-1 overflow-y-auto px-7 pb-7">
         <div className="pt-7 mb-4">
           <div>

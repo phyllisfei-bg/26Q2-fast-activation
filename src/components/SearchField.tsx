@@ -18,13 +18,14 @@ interface Props {
   popover?: React.ReactNode;   // absolutely-positioned dropdown rendered below
   wrapRef?: React.Ref<HTMLDivElement>;
   inputRef?: React.Ref<HTMLInputElement>;
+  multi?: boolean;             // multiselect-input look: 8px radius, no magnifier
 }
 
 export const SearchField: React.FC<Props> = ({
-  value, onChange, placeholder, onFocus, className, chips, popover, wrapRef, inputRef,
+  value, onChange, placeholder, onFocus, className, chips, popover, wrapRef, inputRef, multi,
 }) => (
-  <div ref={wrapRef} className={`search-field${className ? ' ' + className : ''}`}>
-    <span className="search-field-icon"><SearchIcon /></span>
+  <div ref={wrapRef} className={`search-field${multi ? ' multi' : ''}${className ? ' ' + className : ''}`}>
+    {!multi && <span className="search-field-icon"><SearchIcon /></span>}
     {chips}
     <input
       ref={inputRef}

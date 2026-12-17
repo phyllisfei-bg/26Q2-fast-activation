@@ -23,6 +23,7 @@ const THBLANK = `px-4 py-3 bg-[#F5F6F7] border-b border-[var(--color-border)] ${
 const TD = 'px-4 py-[14px] align-middle';
 
 interface Props {
+  onChatOpen?: () => void;
   isLight: boolean;
   onThemeToggle: () => void;
   /** Render inside another page (Security Center): no topbar / page title, parent owns scrolling. */
@@ -34,7 +35,7 @@ interface Props {
   onEvent?: (title: string, meta: string) => void;
 }
 
-export const PoliciesPage: React.FC<Props> = ({ isLight, onThemeToggle, embedded, policies: policiesProp, onPoliciesChange, onEvent }) => {
+export const PoliciesPage: React.FC<Props> = ({ isLight, onThemeToggle, onChatOpen, embedded, policies: policiesProp, onPoliciesChange, onEvent }) => {
   const [tab, setTab] = useState<Tab>(embedded ? 'all' : 'transactions');
   const [localPolicies, setLocalPolicies] = useState<SentencePolicy[]>(VISIBLE_POLICIES);
   const policies = policiesProp ?? localPolicies;
@@ -95,7 +96,7 @@ export const PoliciesPage: React.FC<Props> = ({ isLight, onThemeToggle, embedded
 
   return (
     <div className={embedded ? '' : 'flex flex-col h-full overflow-hidden bg-[var(--color-level1)]'}>
-      {!embedded && <Topbar isLight={isLight} onThemeToggle={onThemeToggle} />}
+      {!embedded && <Topbar isLight={isLight} onThemeToggle={onThemeToggle} onChatOpen={onChatOpen} />}
 
       <div className={embedded ? '' : 'flex-1 overflow-y-auto px-7 pb-7'}>
         {/* Page header */}

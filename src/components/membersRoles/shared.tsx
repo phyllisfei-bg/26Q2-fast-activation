@@ -17,8 +17,10 @@ const ChipX = () => (
   </svg>
 );
 
-export const Chip: React.FC<{ label: string; onDelete?: () => void }> = ({ label, onDelete }) => (
-  <span className="mr-rm-chip">
+/** Same surface as the role / permission pills in the tables (mr-badge neutral); members pass an avatar. */
+export const Chip: React.FC<{ label: string; onDelete?: () => void; avatar?: React.ReactNode }> = ({ label, onDelete, avatar }) => (
+  <span className="mr-rm-chip mr-badge neutral">
+    {avatar}
     {label}
     {onDelete && (
       <button type="button" onClick={e => { e.stopPropagation(); onDelete(); }}><ChipX /></button>
