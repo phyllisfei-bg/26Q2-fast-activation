@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { AIResponse, ThoughtProcess } from './AIResponse';
+import type { PinnedAction } from './AIResponse';
 import { pickResponse, SAMPLE_PROMPTS } from './aiChatResponses';
-import type { AIResponse as AIResponseData } from './aiChatResponses';
+import type { AIResponse as AIResponseData, AssignTarget } from './aiChatResponses';
+import type { Member, PolicyDraft } from '../types';
 
 type ChatMode = 'idle' | 'thinking';
 
@@ -16,6 +18,15 @@ interface AIChatPanelProps {
   onClose: () => void;
   initialPrompt?: string | null;     // auto-sent when the chat opens from a search prompt
   onInitialPromptConsumed?: () => void;
+  onEditPolicy?: (p: PolicyDraft) => void;      // chat → product policy editor
+  onPreviewPolicy?: (p: PolicyDraft) => void;   // chat → product policy detail view
+  onConsolidate?: (mode: 'manual' | 'auto') => void; // chat → whitelist consolidation
+  onNavigateWhitelist?: () => void;                  // chat → open the Whitelist page (chat stays)
+  consolidateDoneVer?: number;                       // page reported consolidation complete
+  onAdminAction?: (effect: 'navigateAdmin' | 'assignManual' | 'assignAuto', target?: AssignTarget) => void;  // chat → Admin Console role assignment
+  inAdminConsole?: boolean;                          // chat opened from the Admin Console (assign-roles skips navigation)
+  members?: Member[];                                // live organization member list (assign-roles requests resolve against it)
+  assignDoneVer?: number;                            // page reported the automatic role assignment complete
 }
 
 const HEADLINES = [
@@ -89,7 +100,7 @@ const UserMessage: React.FC<{
   );
 };
 
-export const AIChatPanel: React.FC<AIChatPanelProps> = ({ open, onClose, initialPrompt, onInitialPromptConsumed }) => {
+export const AIChatPanel: React.FC<AIChatPanelProps> = ({ open, onClose, initialPrompt, onInitialPromptConsumed, onEditPolicy, onPreviewPolicy, onConsolidate, onNavigateWhitelist, consolidateDoneVer, onAdminAction, assignDoneVer, members = [], inAdminConsole }) => {
   const [expanded, setExpanded]       = useState(false);
   const [mode, setMode]               = useState<ChatMode>('idle');
   const [messages, setMessages]       = useState<Message[]>([]);
@@ -99,7 +110,16 @@ export const AIChatPanel: React.FC<AIChatPanelProps> = ({ open, onClose, initial
   const [multiline, setMultiline]     = useState(false); // input wrapped past one line
   const [agreed, setAgreed]           = useState(false); // dismissed the data-privacy agreement gate
   const [pending, setPending]         = useState<AIResponseData | null>(null); // response being "thought about"
+  const [notice, setNotice]           = useState<{ text: string; onUndo?: () => void } | null>(null); // notification bar above input
+  const [pinned, setPinned]           = useState<PinnedAction | null>(null); // decision action card above the composer
+  // Thinking-animation style: 'ideal' = star + streaming steps list; 'current' = star + a
+  // single shimmering line that swaps to each step name (no steps list). User-switchable.
+  const [thinkStyle, setThinkStyle]   = useState<'ideal' | 'current'>(
+    () => (typeof localStorage !== 'undefined' && localStorage.getItem('ai-think-style') as 'ideal' | 'current') || 'ideal'
+  );
+  useEffect(() => { try { localStorage.setItem('ai-think-style', thinkStyle); } catch { /* ignore */ } }, [thinkStyle]);
   const turnRef                       = useRef(0);
+  const lastAssignRef                 = useRef<AssignTarget | null>(null);   // target of the latest assign-roles request
   const textareaRef                   = useRef<HTMLTextAreaElement>(null);
   const measureRef                    = useRef<HTMLDivElement>(null);   // hidden mirror for wrap detection
   const compactWidthRef               = useRef(0);                      // textarea content width while compact
@@ -127,23 +147,38 @@ export const AIChatPanel: React.FC<AIChatPanelProps> = ({ open, onClose, initial
     }
   }, []);
 
+  // 'Execute actions with full control' is an Ideal-only headline; drop it in Current mode.
+  const headlines = thinkStyle === 'current'
+    ? HEADLINES.filter(h => h !== 'Execute actions with full control')
+    : HEADLINES;
+
   // Cycle headlines in idle state
   useEffect(() => {
     if (!open || messages.length > 0) return;
+    setHeadlineIdx(i => i % headlines.length);   // keep index valid if the list shrank
     const id = setInterval(() => {
       setFading(true);
       setTimeout(() => {
-        setHeadlineIdx(i => (i + 1) % HEADLINES.length);
+        setHeadlineIdx(i => (i + 1) % headlines.length);
         setFading(false);
       }, 320);
     }, 3000);
     return () => clearInterval(id);
-  }, [open, messages.length]);
+  }, [open, messages.length, headlines.length]);
 
   // Collapse when closed
   useEffect(() => {
     if (!open) setExpanded(false);
   }, [open]);
+
+  // Auto-dismiss the "policy applied" notification after a few seconds.
+  useEffect(() => {
+    if (!notice) return;
+    const id = setTimeout(() => setNotice(null), 8000);
+    return () => clearTimeout(id);
+  }, [notice]);
+  // Clear the notification when the chat closes or resets.
+  useEffect(() => { if (!open) setNotice(null); }, [open]);
 
   // Auto-grow the input; decide compact/expanded from a hidden mirror measured at a
   // FIXED compact width (so the layout switch can't change the wrap point and oscillate).
@@ -170,12 +205,14 @@ export const AIChatPanel: React.FC<AIChatPanelProps> = ({ open, onClose, initial
 
   // Generate a response for `text`, replacing everything from `baseMessages` onward.
   const generate = (text: string, baseMessages: Message[]) => {
-    const response = pickResponse(text, turnRef.current++);
+    const response = pickResponse(text, turnRef.current++, { members, lastAssign: lastAssignRef.current, inAdminConsole });
+    if (response.assign) lastAssignRef.current = response.assign;
     stickToBottom.current = true;   // follow the new response as it streams
+    setPinned(null);                // clear any pending action from the previous turn
     setMessages([...baseMessages, { role: 'user', content: text }]);
     setPending(response);
     setMode('thinking');
-    const thinkMs = response.thought.length * 800 + 600;   // let thought steps stream first
+    const thinkMs = response.thinkMs ?? 15000;   // per-response window (default 15s)
     setTimeout(() => {
       setMessages(prev => [...prev, { role: 'assistant', response }]);
       setPending(null);
@@ -233,8 +270,21 @@ export const AIChatPanel: React.FC<AIChatPanelProps> = ({ open, onClose, initial
                 <line x1="3" y1="18" x2="21" y2="18"/>
               </svg>
             </button>
-            <span className="ai-chat-name">AI Name</span>
-            <span className="ai-chat-beta-badge">Beta</span>
+            <span className="ai-chat-name">BitGo Assist</span>
+            {/* Thinking-animation style switch */}
+            <div className="ai-think-switch" role="tablist" aria-label="Thinking style">
+              {(['ideal', 'current'] as const).map(s => (
+                <button
+                  key={s}
+                  role="tab"
+                  aria-selected={thinkStyle === s}
+                  className={`ai-think-switch-opt${thinkStyle === s ? ' active' : ''}`}
+                  onClick={() => setThinkStyle(s)}
+                >
+                  {s === 'ideal' ? 'Ideal' : 'Current'}
+                </button>
+              ))}
+            </div>
           </div>
           <div className="ai-chat-header-right">
             <button className="ai-chat-hdr-btn" title="New chat"
@@ -277,8 +327,8 @@ export const AIChatPanel: React.FC<AIChatPanelProps> = ({ open, onClose, initial
             /* Agreement gate — shown once before the chat is usable */
             <div className="ai-chat-agreement">
               <div className="ai-chat-idle-hero">
-                <img className="ai-chat-hero-logo" src={`${import.meta.env.BASE_URL}bitgo-logo.svg`} alt="" aria-hidden="true" />
-                <p className={`ai-chat-headline${fading ? ' fading' : ''}`}>{HEADLINES[headlineIdx]}</p>
+                <img className="ai-chat-hero-logo" src={`${import.meta.env.BASE_URL}bitgo-logo.png`} alt="" aria-hidden="true" />
+                <p className={`ai-chat-headline${fading ? ' fading' : ''}`}>{headlines[headlineIdx % headlines.length]}</p>
               </div>
               <div className="ai-chat-gate-bottom">
               <div className="ai-chat-consent">
@@ -297,7 +347,7 @@ export const AIChatPanel: React.FC<AIChatPanelProps> = ({ open, onClose, initial
                     <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/>
                   </svg>
                   <div className="ai-chat-consent-text">
-                    <a href="#" className="ai-chat-consent-link" onClick={e => e.preventDefault()}>BitGo Terms</a> and the <a href="#" className="ai-chat-consent-link" onClick={e => e.preventDefault()}>[AI Name] Privacy Notice</a> apply
+                    <a href="#" className="ai-chat-consent-link" onClick={e => e.preventDefault()}>BitGo Terms</a> and the <a href="#" className="ai-chat-consent-link" onClick={e => e.preventDefault()}>BitGo Assist Privacy Notice</a> apply
                   </div>
                 </div>
               </div>
@@ -311,12 +361,12 @@ export const AIChatPanel: React.FC<AIChatPanelProps> = ({ open, onClose, initial
               <div className="ai-chat-idle-hero">
                 <img
                   className="ai-chat-hero-logo"
-                  src={`${import.meta.env.BASE_URL}bitgo-logo.svg`}
+                  src={`${import.meta.env.BASE_URL}bitgo-logo.png`}
                   alt=""
                   aria-hidden="true"
                 />
                 <p className={`ai-chat-headline${fading ? ' fading' : ''}`}>
-                  {HEADLINES[headlineIdx]}
+                  {headlines[headlineIdx % headlines.length]}
                 </p>
               </div>
               {/* Prompts pinned to bottom, left-aligned */}
@@ -354,18 +404,60 @@ export const AIChatPanel: React.FC<AIChatPanelProps> = ({ open, onClose, initial
                       onSave={(next) => editMessage(i, next)}
                     />
                   ) : (
-                    <AIResponse data={msg.response!} />
+                    <AIResponse
+                      data={msg.response!}
+                      showThought={thinkStyle !== 'current'}
+                      interactive={thinkStyle === 'ideal'}
+                      onQuickReply={sendMessage}
+                      onNotify={setNotice}
+                      onEditPolicy={onEditPolicy}
+                      onPreviewPolicy={onPreviewPolicy}
+                      onConsolidate={onConsolidate}
+                      onNavigateWhitelist={onNavigateWhitelist}
+                      onAdminAction={onAdminAction}
+                      assignDoneVer={assignDoneVer}
+                      onPinAction={setPinned}
+                      consolidateDoneVer={consolidateDoneVer}
+                    />
                   )}
                 </div>
               ))}
               {mode === 'thinking' && pending && (
                 <div className="ai-chat-msg-row assistant">
-                  <ThoughtProcess steps={pending.thought} thinking />
+                  <ThoughtProcess steps={pending.thought} thinking variant={thinkStyle} />
                 </div>
               )}
             </div>
           )}
         </div>
+
+        {/* ── Pinned decision action (e.g. open page / consolidate) — sits just above the composer ── */}
+        {agreed && pinned && (
+          <div className="ai-chat-action-card">
+            <div className="ai-chat-action-title">{pinned.title}</div>
+            {pinned.subtext && <div className="ai-chat-action-sub">{pinned.subtext}</div>}
+            <div className="ai-chat-action-btns">
+              {pinned.buttons.map((b, i) => (
+                <button key={i} className="ai-chat-action-btn" onClick={() => { setPinned(null); b.onClick(); }}>{b.label}</button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* ── Inline notification (e.g. "policy applied") — sits just above the composer ── */}
+        {agreed && notice && (
+          <div className="ai-chat-notice">
+            <span className="ai-chat-notice-text">{notice.text}</span>
+            <div className="ai-chat-notice-actions">
+              {notice.onUndo && <button className="ai-chat-notice-undo" onClick={() => { notice.onUndo!(); setNotice(null); }}>Undo</button>}
+              <button className="ai-chat-notice-close" aria-label="Dismiss" onClick={() => setNotice(null)}>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+                  <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+                </svg>
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* ── Input (hidden until the agreement gate is dismissed) ── */}
         {agreed && (
@@ -375,31 +467,36 @@ export const AIChatPanel: React.FC<AIChatPanelProps> = ({ open, onClose, initial
             <textarea
               ref={textareaRef}
               className="ai-chat-textarea"
-              placeholder="Placeholder"
+              placeholder={thinkStyle === 'ideal' ? 'How can I help you today?' : 'Ask anything'}
               value={input}
               rows={1}
               onChange={e => setInput(e.target.value)}
               onKeyDown={handleKeyDown}
             />
-            <button className="ai-chat-tool-btn ai-chat-ib-plus" title="Attach">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <line x1="12" y1="5" x2="12" y2="19"/>
-                <line x1="5"  y1="12" x2="19" y2="12"/>
-              </svg>
-            </button>
-            <button className="ai-chat-tool-btn ai-chat-ib-sliders" title="Options">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <line x1="4" y1="21" x2="4" y2="14"/>
-                <line x1="4" y1="10" x2="4" y2="3"/>
-                <line x1="12" y1="21" x2="12" y2="12"/>
-                <line x1="12" y1="8"  x2="12" y2="3"/>
-                <line x1="20" y1="21" x2="20" y2="16"/>
-                <line x1="20" y1="12" x2="20" y2="3"/>
-                <line x1="1"  y1="14" x2="7"  y2="14"/>
-                <line x1="9"  y1="8"  x2="15" y2="8"/>
-                <line x1="17" y1="16" x2="23" y2="16"/>
-              </svg>
-            </button>
+            {/* Plus + controls hidden in the 'current' thinking style (minimal input) */}
+            {thinkStyle !== 'current' && (
+              <>
+                <button className="ai-chat-tool-btn ai-chat-ib-plus" title="Attach">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <line x1="12" y1="5" x2="12" y2="19"/>
+                    <line x1="5"  y1="12" x2="19" y2="12"/>
+                  </svg>
+                </button>
+                <button className="ai-chat-tool-btn ai-chat-ib-sliders" title="Options">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <line x1="4" y1="21" x2="4" y2="14"/>
+                    <line x1="4" y1="10" x2="4" y2="3"/>
+                    <line x1="12" y1="21" x2="12" y2="12"/>
+                    <line x1="12" y1="8"  x2="12" y2="3"/>
+                    <line x1="20" y1="21" x2="20" y2="16"/>
+                    <line x1="20" y1="12" x2="20" y2="3"/>
+                    <line x1="1"  y1="14" x2="7"  y2="14"/>
+                    <line x1="9"  y1="8"  x2="15" y2="8"/>
+                    <line x1="17" y1="16" x2="23" y2="16"/>
+                  </svg>
+                </button>
+              </>
+            )}
             <button className="ai-chat-mode-pill">
               Mode Name
               <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
@@ -427,7 +524,7 @@ export const AIChatPanel: React.FC<AIChatPanelProps> = ({ open, onClose, initial
             )}
           </div>
           <p className="ai-chat-disclaimer">
-            [AI Name] can make mistakes. Secured by BitGo.{' '}
+            BitGo Assist can make mistakes. Secured by BitGo.{' '}
             <a href="#" className="ai-chat-disclaimer-link" onClick={e => e.preventDefault()}>Learn More</a>
           </p>
         </div>

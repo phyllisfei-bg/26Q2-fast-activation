@@ -96,7 +96,7 @@ export const ManageMembersModal: React.FC<Props> = ({ role, api, onClose, onSave
       <div className="mr-rm-member-main">
         <Avatar name={m.name} color={m.avatarColor} size={36} />
         <div className="min-w-0">
-          <div className="mr-rm-member-name">{m.name}{added && <Badge tone="brand">Added</Badge>}</div>
+          <div className="mr-rm-member-name">{m.name}{added && <Badge tone="brand">Newly added</Badge>}</div>
           <div className="mr-rm-member-email">{m.email}</div>
         </div>
       </div>
@@ -128,6 +128,7 @@ export const ManageMembersModal: React.FC<Props> = ({ role, api, onClose, onSave
         {/* Search + Assign */}
         <div className="mr-rm-search-row">
           <SearchField
+            multi
             wrapRef={searchWrapRef}
             value={query}
             onChange={setQuery}
@@ -135,7 +136,7 @@ export const ManageMembersModal: React.FC<Props> = ({ role, api, onClose, onSave
             placeholder={selected.length ? '' : 'Search members in your organization'}
             chips={selected.map(id => {
               const m = byId(id);
-              return m ? <Chip key={id} label={m.name} onDelete={() => toggleSelect(id)} /> : null;
+              return m ? <Chip key={id} label={m.name} avatar={<Avatar name={m.name} color={m.avatarColor} size={20} />} onDelete={() => toggleSelect(id)} /> : null;
             })}
             popover={focused && (
               <div className="mr-rm-dropdown" onMouseDown={e => e.preventDefault()}>

@@ -17,8 +17,10 @@ const ChipX = () => (
   </svg>
 );
 
-export const Chip: React.FC<{ label: string; onDelete?: () => void }> = ({ label, onDelete }) => (
-  <span className="mr-rm-chip">
+/** Same surface as the role / permission pills in the tables (mr-badge neutral); members pass an avatar. */
+export const Chip: React.FC<{ label: string; onDelete?: () => void; avatar?: React.ReactNode }> = ({ label, onDelete, avatar }) => (
+  <span className="mr-rm-chip mr-badge neutral">
+    {avatar}
     {label}
     {onDelete && (
       <button type="button" onClick={e => { e.stopPropagation(); onDelete(); }}><ChipX /></button>
@@ -40,8 +42,8 @@ export const StatusBadge: React.FC<{ status: EntityStatus }> = ({ status }) => (
 );
 
 /* ── Pills (roles / permission categories) with +N overflow ────────
-   Matches the DestinationsPage scope-chip style verbatim. */
-const CHIP = 'mr-chip';
+   Uses the default badge variant — same as the DestinationsPage scope column. */
+const CHIP = 'mr-badge neutral';
 export const PillRow: React.FC<{ items: string[]; max?: number }> = ({ items, max = 2 }) => {
   const shown = items.slice(0, max);
   const extra = items.length - shown.length;
@@ -75,6 +77,12 @@ export interface MenuItem {
   label: string;
   danger?: boolean;
   icon?: React.ReactNode;
+  /** Renders greyed out and does nothing when clicked. */
+  disabled?: boolean;
+  /** Hover tooltip, e.g. why an item is disabled. */
+  tooltip?: string;
+  /** Draws a separator line above this item. */
+  dividerBefore?: boolean;
   onClick: () => void;
 }
 
@@ -125,14 +133,20 @@ export const Menu: React.FC<{ items: MenuItem[]; variant?: 'kebab' | 'actions' }
       {open && ReactDOM.createPortal(
         <div className="mr-menu" style={{ position: 'fixed', top: pos.top, left: pos.left }} onClick={e => e.stopPropagation()}>
           {items.map(item => (
-            <button
-              key={item.label}
-              className={`mr-menu-item${item.danger ? ' danger' : ''}`}
-              onClick={() => { setOpen(false); item.onClick(); }}
-            >
-              {item.icon && <span className="mr-menu-item-icon">{item.icon}</span>}
-              {item.label}
-            </button>
+            <React.Fragment key={item.label}>
+              {item.dividerBefore && <div style={{ height: 1, margin: '6px 4px', background: 'var(--color-border)' }} />}
+              <div title={item.tooltip}>
+                <button
+                  className={`mr-menu-item${item.danger ? ' danger' : ''}`}
+                  disabled={item.disabled}
+                  style={item.disabled ? { opacity: 0.4, cursor: 'not-allowed' } : undefined}
+                  onClick={() => { if (item.disabled) return; setOpen(false); item.onClick(); }}
+                >
+                  {item.icon && <span className="mr-menu-item-icon">{item.icon}</span>}
+                  {item.label}
+                </button>
+              </div>
+            </React.Fragment>
           ))}
         </div>,
         document.body,
@@ -154,6 +168,18 @@ export const TrashIcon = () => (
     <polyline points="3 6 5 6 21 6" />
     <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
     <path d="M10 11v6M14 11v6" /><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
+  </svg>
+);
+
+export const EditIcon = () => (
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" />
+  </svg>
+);
+
+export const TaskIcon = () => (
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <rect x="5" y="3" width="14" height="18" rx="2" /><path d="M9 8h6M9 12h6M9 16l1.5 1.5L14 14" />
   </svg>
 );
 

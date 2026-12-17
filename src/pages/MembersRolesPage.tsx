@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { Topbar } from '../components/Topbar';
 import { Snackbar } from '../components/Snackbar';
 import type { SnackbarHandle } from '../components/Snackbar';
@@ -9,8 +9,10 @@ import { RolesTable } from '../components/membersRoles/RolesTable';
 import { MemberDrawer } from '../components/membersRoles/MemberDrawer';
 import { RoleDrawer } from '../components/membersRoles/RoleDrawer';
 import { ManageRolesModal } from '../components/membersRoles/ManageRolesModal';
+import type { AssignScript } from '../components/membersRoles/ManageRolesModal';
 import { ManageMembersModal } from '../components/membersRoles/ManageMembersModal';
 import { SearchField } from '../components/SearchField';
+import { FilterChips } from '../components/FilterChips';
 
 type Tab = 'members' | 'roles';
 
@@ -19,16 +21,42 @@ interface Props {
   onThemeToggle: () => void;
   api: MembersRolesApi;
   onInviteMember: () => void;
+  tab?: Tab;
+  onChatOpen?: () => void;
+  /** Role assignment requested by the AI chat: the page types the email, opens Manage Roles and runs the modal. */
+  assign?: { email: string; roleIds: string[]; mode: 'manual' | 'auto'; ver: number } | null;
+  onAssignComplete?: () => void;   // automatic assignment saved
 }
 
-export const MembersRolesPage: React.FC<Props> = ({ isLight, onThemeToggle, api, onInviteMember }) => {
-  const [tab, setTab] = useState<Tab>('members');
+export const MembersRolesPage: React.FC<Props> = ({ isLight, onThemeToggle, api, onInviteMember, tab: tabProp, onChatOpen, assign, onAssignComplete }) => {
+  const [tabState] = useState<Tab>('members');
+  const tab = tabProp ?? tabState;
   const [search, setSearch] = useState('');
   const [selectedMember, setSelectedMember] = useState<Member | null>(null);
   const [selectedRole, setSelectedRole] = useState<Role | null>(null);
   const [manageMember, setManageMember] = useState<Member | null>(null);
   const [manageMembersRole, setManageMembersRole] = useState<Role | null>(null);
+  const [script, setScript] = useState<AssignScript | null>(null);
   const snackRef = useRef<SnackbarHandle>(null);
+  const membersRef = useRef(api.members); membersRef.current = api.members;
+
+  // AI chat → open Manage Roles for the member by email and run the scripted assignment.
+  useEffect(() => {
+    if (!assign) return;
+    let cancelled = false;
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    setManageMember(null); setScript(null);
+    // The table stays untouched (no search/filter): open Manage Roles straight for the member.
+    timers.push(setTimeout(() => {
+      if (cancelled) return;
+      const m = membersRef.current.find(x => x.email === assign.email);
+      if (!m) return;
+      setScript({ roleIds: assign.roleIds, autoSave: assign.mode === 'auto', ver: assign.ver });
+      setManageMember(m);
+    }, 700));
+    return () => { cancelled = true; timers.forEach(clearTimeout); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [assign?.ver]);
 
   const q = search.trim().toLowerCase();
   const members = api.members.filter(m =>
@@ -44,60 +72,50 @@ export const MembersRolesPage: React.FC<Props> = ({ isLight, onThemeToggle, api,
 
   return (
     <div className="flex flex-col h-full overflow-hidden bg-[var(--color-level1)]">
-      <Topbar isLight={isLight} onThemeToggle={onThemeToggle} admin />
+      <Topbar isLight={isLight} onThemeToggle={onThemeToggle} onChatOpen={onChatOpen} admin />
 
-      <div className="flex-1 overflow-y-auto px-7 py-7">
+      <div className="flex-1 overflow-y-auto px-7 pb-7">
         {/* Page header */}
-        <div className="flex items-start justify-between mb-6 gap-4">
+        <div className="flex items-start justify-between mb-6 gap-4 pt-7">
           <div>
-            <h1 className="text-[22px] font-semibold text-[var(--color-text)]">Members &amp; Roles</h1>
-            <p className="text-sm text-[var(--color-text-secondary)] mt-1">
-              Manage member access and roles in your organization. For detailed role permissions, visit{' '}
+            <h1 className="text-[30px] font-normal text-[var(--color-text)]">{tab === 'members' ? 'Members' : 'Roles'}</h1>
+            <p className="text-[16px] font-normal text-[var(--color-text-secondary)] mt-1">
+              {tab === 'members'
+                ? 'Manage member access in your organization.'
+                : 'Manage roles and their permissions.'} For detailed role permissions, visit{' '}
               <a className="text-[var(--brand-500)] hover:underline cursor-pointer">Resource Center</a>.
             </p>
           </div>
           <div className="flex items-center gap-2.5 shrink-0">
-            <button
-              className="flex items-center gap-2 h-9 px-4 rounded-full bg-[var(--brand-500)] text-sm font-semibold text-white border-none cursor-pointer hover:bg-[var(--brand-700)] transition-colors"
-              onClick={onInviteMember}
-            >
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
-                <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
-              </svg>
-              Invite Member
-            </button>
-            <button
-              className="mr-btn-tonal flex items-center h-9 px-4 rounded-full text-sm font-semibold border-none cursor-pointer transition-colors shrink-0"
-              onClick={() => snackRef.current?.show('Create Role flow coming soon.', false)}
-            >
-              Create Role
-            </button>
+            {tab === 'members' ? (
+              <button
+                className="flex items-center gap-2 h-10 px-4 rounded-full bg-[var(--brand-500)] text-sm font-semibold text-white border-none cursor-pointer hover:bg-[var(--brand-700)] transition-colors"
+                onClick={onInviteMember}
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
+                  <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
+                </svg>
+                Invite
+              </button>
+            ) : (
+              <button
+                className="flex items-center gap-2 h-10 px-4 rounded-full bg-[var(--brand-500)] text-sm font-semibold text-white border-none cursor-pointer hover:bg-[var(--brand-700)] transition-colors"
+                onClick={() => snackRef.current?.show('Create Role flow coming soon.', false)}
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
+                  <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
+                </svg>
+                Create New
+              </button>
+            )}
           </div>
         </div>
 
-        {/* Tabs + search row */}
-        <div className="flex items-center justify-between gap-4 border-b border-[var(--color-border)] mb-4">
-          <div className="flex">
-            {(['members', 'roles'] as Tab[]).map(t => (
-              <button
-                key={t}
-                className={`h-9 px-4 text-sm font-medium cursor-pointer bg-transparent border-0 border-b-2 -mb-px transition-colors ${tab === t ? 'border-[var(--brand-500)] text-[var(--color-text)]' : 'border-transparent text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)]'}`}
-                onClick={() => setTab(t)}
-              >
-                {t === 'members' ? 'Members' : 'Roles'}
-              </button>
-            ))}
-          </div>
-          <div className="flex items-center gap-2">
-            <div className="w-[220px]">
-              <SearchField value={search} onChange={setSearch} placeholder="Search" />
-            </div>
-            <button className="flex items-center gap-1.5 h-9 px-4 rounded-full bg-[var(--brand-a100)] text-[var(--brand-500)] border-none text-sm font-medium cursor-pointer hover:bg-[var(--brand-a200)] transition-colors">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-                <line x1="4" y1="6" x2="20" y2="6" /><line x1="8" y1="12" x2="16" y2="12" /><line x1="11" y1="18" x2="13" y2="18" />
-              </svg>
-              Filter
-            </button>
+        {/* Filter chips + search row — sticky while rows scroll */}
+        <div className="sticky top-0 z-20 bg-[var(--color-level1)] flex items-center justify-between gap-4 h-14">
+          <FilterChips filters={tab === 'members' ? ['Role Assigned', 'Status'] : ['Permissions', 'Enterprise Access', 'Member Assigned', 'Status']} />
+          <div className="w-[220px] shrink-0">
+            <SearchField value={search} onChange={setSearch} placeholder="Search" />
           </div>
         </div>
 
@@ -136,9 +154,14 @@ export const MembersRolesPage: React.FC<Props> = ({ isLight, onThemeToggle, api,
 
       <ManageRolesModal
         member={manageMember}
+        script={script}
         api={api}
-        onClose={() => setManageMember(null)}
-        onSaved={(msg) => snackRef.current?.show(msg, false)}
+        onClose={() => { setManageMember(null); setScript(null); }}
+        onSaved={(msg) => {
+          // Automatic run → confirmation lands in the AI chat; otherwise the page snackbar.
+          if (script?.autoSave) onAssignComplete?.();
+          else snackRef.current?.show(msg, false);
+        }}
       />
       <ManageMembersModal
         role={manageMembersRole}

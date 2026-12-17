@@ -1,30 +1,29 @@
 import React, { useState, useRef, useEffect } from 'react';
 import ReactDOM from 'react-dom';
+import { useNavVersion } from '../hooks/useNavVersion';
+import { NavVersionToggle } from './NavVersionToggle';
+import { SidebarV2 } from './SidebarV2';
 
-type SecuritySubPage = 'policies' | 'destinations' | 'screening' | 'activity-log' | 'roles';
+export type SecuritySubPage = 'policies' | 'destinations' | 'screening' | 'activity-log' | 'roles';
 type MoreMenu = 'liquidity' | 'security';
 
-/* Official BitGo shield logo (public/bitgo-logo.svg), inlined for crisp rendering. */
+/* Official BitGo shield logo (public/bitgo-logo.png). */
 const BitGoLogo: React.FC<{ h?: number }> = ({ h = 24 }) => (
-  <svg width={Math.round((h * 160) / 180)} height={h} viewBox="0 0 160 180" fill="none" style={{ flexShrink: 0 }}>
-    <path d="M80 0L0 30v60c0 48 34.4 92.8 80 105 45.6-12.2 80-57 80-105V30L80 0Z" fill="#1652F0" />
-    <g fill="#FFFFFF">
-      <rect x="66" y="36" width="9" height="16" rx="1.5" />
-      <rect x="85" y="36" width="9" height="16" rx="1.5" />
-      <rect x="66" y="118" width="9" height="16" rx="1.5" />
-      <rect x="85" y="118" width="9" height="16" rx="1.5" />
-      <path d="M52 46h36c12 0 21 9 21 20.5 0 6.6-3 12.3-7.8 15.8C108.6 85.4 113 92 113 100c0 12-9.4 21.5-22 21.5H52V46zm15 13v16h19c4.7 0 8-3.4 8-8s-3.3-8-8-8H67zm0 28v18h22c5.2 0 9-3.9 9-9s-3.8-9-9-9H67z" />
-    </g>
-  </svg>
+  <img
+    src={`${import.meta.env.BASE_URL}bitgo-logo.png`}
+    alt="BitGo"
+    style={{ height: h, width: 'auto', display: 'block', flexShrink: 0 }}
+  />
 );
 
-interface SidebarProps {
+export interface SidebarProps {
   variant?: 'default' | 'admin';
   activeItem?: 'home' | 'portfolio' | 'earn' | 'trade' | 'security';
   activeSecurity?: SecuritySubPage;
-  activeAdmin?: 'members' | 'tasks' | 'settings';
+  activeAdmin?: 'members' | 'roles' | 'tasks' | 'settings';
   onNavigate?: (item: 'home' | 'trade') => void;
   onNavigateSecurity?: (sub: SecuritySubPage) => void;
+  onNavigateAdmin?: (page: 'members' | 'roles') => void;
   onSearchOpen?: () => void;
   onReturnToEnterprise?: () => void;
 }
@@ -102,13 +101,14 @@ const SearchNavItem: React.FC<{ onSearchOpen?: () => void }> = ({ onSearchOpen }
   </div>
 );
 
-export const Sidebar: React.FC<SidebarProps> = ({
+const SidebarClassic: React.FC<SidebarProps> = ({
   variant = 'default',
   activeItem = 'home',
   activeSecurity,
   activeAdmin = 'members',
   onNavigate,
   onNavigateSecurity,
+  onNavigateAdmin,
   onSearchOpen,
   onReturnToEnterprise,
 }) => {
@@ -117,7 +117,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       <aside className="sidebar">
         <div className="sidebar-top">
           <div className="sidebar-logo">
-            <BitGoLogo h={28} />
+            <BitGoLogo h={36} />
             <span className="sidebar-logo-text sidebar-logo-text--admin">Admin Console</span>
           </div>
           <button className="sidebar-toggle" title="Toggle sidebar">
@@ -141,7 +141,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
           <NavItem
             icon={<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></svg>}
-            label="Members & Roles" active={activeAdmin === 'members'}
+            label="Members" active={activeAdmin === 'members'}
+            onClick={() => onNavigateAdmin?.('members')}
+          />
+          <NavItem
+            icon={<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="4" y="2" width="16" height="20" rx="2" /><path d="M9 22v-4h6v4" /><path d="M8 6h.01M12 6h.01M16 6h.01M8 10h.01M12 10h.01M16 10h.01M8 14h.01M12 14h.01M16 14h.01" /></svg>}
+            label="Roles" active={activeAdmin === 'roles'}
+            onClick={() => onNavigateAdmin?.('roles')}
           />
           <NavItem
             icon={<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12" /><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" /></svg>}
@@ -196,7 +202,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     <aside className="sidebar">
       <div className="sidebar-top">
         <div className="sidebar-logo">
-          <BitGoLogo h={28} />
+          <BitGoLogo h={36} />
           <span className="sidebar-logo-text">BitGo</span>
         </div>
         <button className="sidebar-toggle" title="Toggle sidebar">
@@ -302,6 +308,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </nav>
 
       <div className="sidebar-footer">
+        <NavVersionToggle />
         {/* Help — lifebuoy */}
         <NavItem
           icon={<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><circle cx="12" cy="12" r="4" /><line x1="4.93" y1="4.93" x2="9.17" y2="9.17" /><line x1="14.83" y1="14.83" x2="19.07" y2="19.07" /><line x1="14.83" y1="9.17" x2="19.07" y2="4.93" /><line x1="4.93" y1="19.07" x2="9.17" y2="14.83" /></svg>}
@@ -310,4 +317,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </div>
     </aside>
   );
+};
+
+/** Picks the current or redesigned nav; admin console always uses the classic layout. */
+export const Sidebar: React.FC<SidebarProps> = (props) => {
+  const version = useNavVersion();
+  if (props.variant !== 'admin' && version === 'new') return <SidebarV2 {...props} />;
+  return <SidebarClassic {...props} />;
 };

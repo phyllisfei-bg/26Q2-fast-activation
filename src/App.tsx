@@ -1,5 +1,7 @@
 import React, { useRef, useState, useEffect } from 'react';
+import { Topbar } from './components/Topbar';
 import { Sidebar }            from './components/Sidebar';
+import { HoldingsPage }       from './pages/HoldingsPage';
 import { Snackbar } from './components/Snackbar';
 import type { SnackbarHandle } from './components/Snackbar';
 import { RoleSwitcher }       from './components/RoleSwitcher';
@@ -8,6 +10,10 @@ import { Dashboard }          from './pages/Dashboard';
 import { WalletDetailPage }   from './pages/WalletDetailPage';
 import { GoAccountPage }      from './pages/GoAccountPage';
 import { DestinationsPage }   from './pages/DestinationsPage';
+import { PoliciesPage }       from './pages/PoliciesPage';
+import { SecurityCenterPage } from './pages/SecurityCenterPage';
+import { PolicyConceptSwitcher } from './components/PolicyConceptSwitcher';
+import type { PolicyConcept } from './components/PolicyConceptSwitcher';
 import { MembersRolesPage }   from './pages/MembersRolesPage';
 import { ScreeningConfigPage } from './pages/ScreeningConfigPage';
 import { InviteMemberFlow }   from './flows/InviteMemberFlow';
@@ -17,18 +23,20 @@ import { FlowPage }           from './pages/FlowPage';
 import { WalletCreationFlow } from './flows/WalletCreationFlow';
 import { DepositModal }       from './flows/DepositModal';
 import { PolicyModal }        from './flows/PolicyModal';
+import { PolicyDrawer }       from './flows/PolicyDrawer';
 import { KYBFlow }            from './flows/KYBFlow';
 import { KYCFlow }            from './flows/KYCFlow';
 import { AIChatPanel }        from './components/AIChatPanel';
+import type { AssignTarget } from './components/aiChatResponses';
 import { SearchPopover }      from './components/SearchPopover';
 import type { KYCScreen }     from './flows/KYCFlow';
 import { useGetStarted }      from './hooks/useGetStarted';
 import { useTheme }           from './hooks/useTheme';
-import type { TaskId, UserRole, WalletInfo } from './types';
+import type { TaskId, UserRole, WalletInfo, PolicyDraft } from './types';
 import { ACTION_CATALOG } from './types';
 
 type ActiveFlow = 'none' | 'wallet-creation';
-type TopPage = 'dashboard' | 'kyb' | 'kyc' | 'destinations' | 'screening' | 'roles' | 'flow' | 'trade';
+type TopPage = 'dashboard' | 'kyb' | 'kyc' | 'destinations' | 'policies' | 'screening' | 'roles' | 'flow' | 'trade' | 'wallets' | 'link-accounts';
 type SecuritySubPage = 'policies' | 'destinations' | 'screening' | 'activity-log' | 'roles';
 
 function getTopPage(): TopPage {
@@ -37,9 +45,12 @@ function getTopPage(): TopPage {
   if (h.startsWith('#kyc')) return 'kyc';
   if (h === '#destinations') return 'destinations';
   if (h === '#screening') return 'screening';
+  if (h === '#policies') return 'policies';
   if (h === '#roles') return 'roles';
   if (h === '#flow') return 'flow';
   if (h === '#trade') return 'trade';
+  if (h === '#wallets') return 'wallets';
+  if (h === '#link-accounts') return 'link-accounts';
   return 'dashboard';
 }
 
@@ -89,6 +100,14 @@ export default function App() {
   const [depositOpen,       setDepositOpen]       = React.useState(false);
   const [depositTab,        setDepositTab]        = React.useState<'cash' | 'crypto'>('cash');
   const [policyOpen,        setPolicyOpen]        = React.useState(false);
+  const [drawerOpen,        setDrawerOpen]        = React.useState(false);
+  const [drawerEntry,       setDrawerEntry]       = React.useState<'preview' | 'edit'>('preview');
+  const [drawerPolicy,      setDrawerPolicy]      = React.useState<PolicyDraft | null>(null);
+  const [consolidateReq,    setConsolidateReq]    = React.useState<{ mode: 'manual' | 'auto'; ver: number } | null>(null);
+  const [consolidateDone,   setConsolidateDone]   = React.useState<{ mode: 'manual' | 'auto'; ver: number } | null>(null);
+  const [gsDismissed,       setGsDismissed]       = React.useState(false);
+  const [assignReq,         setAssignReq]         = React.useState<{ email: string; roleIds: string[]; mode: 'manual' | 'auto'; ver: number } | null>(null);
+  const [assignDoneVer,     setAssignDoneVer]     = React.useState<number | undefined>(undefined);
   const [chatOpen,          setChatOpen]          = React.useState(false);
   const [searchOpen,        setSearchOpen]        = React.useState(false);
   const [chatInitialPrompt, setChatInitialPrompt] = React.useState<string | null>(null);
@@ -96,9 +115,12 @@ export default function App() {
   // Members & Roles — shared state across the page and the invite flow
   const membersRoles = useMembersRoles();
   const [inviteOpen, setInviteOpen] = React.useState(false);
+  // Prototype switches for the Security → Policies surface
+  const [policyConcept, setPolicyConcept] = React.useState<PolicyConcept>('near');
   // Page the user was on when they entered Roles & Permissions — "Return to Enterprise" goes back here
   const [rolesReturn, setRolesReturn] = React.useState<TopPage>('dashboard');
-  const goToRoles = (from: TopPage) => { setRolesReturn(from); navigateTo('roles'); };
+  const [adminTab, setAdminTab] = React.useState<'members' | 'roles'>('members');
+  const goToRoles = (from: TopPage) => { setRolesReturn(from); setAssignReq(null); navigateTo('roles'); };
   const handleSendInvites = (invites: InvitePayload[]) => {
     invites.forEach(inv => {
       const roleIds = inv.roleNames
@@ -233,48 +255,133 @@ export default function App() {
   const handleCalloutPolicies = () => {
     setPolicyOpen(true);
   };
+  // AI chat → product policy detail drawer (mirrors the real app workflow)
+  const openPolicyPreview = (p: PolicyDraft) => { setDrawerPolicy(p); setDrawerEntry('preview'); setDrawerOpen(true); };
+  const openPolicyEdit    = (p: PolicyDraft) => { setDrawerPolicy(p); setDrawerEntry('edit');    setDrawerOpen(true); };
+  // AI chat → open the Whitelist page in-shell (chat stays mounted so the flow can continue)
+  const openWhitelist = () => { setSecurityPage('destinations'); };
+  // AI chat → whitelist destinations consolidation (manual = interactive, auto = hands-off)
+  const handleConsolidate = (mode: 'manual' | 'auto') => {
+    setConsolidateReq({ mode, ver: Date.now() });
+    setSecurityPage('destinations');
+  };
+  // AI chat → Admin Console role assignment (chat stays mounted across the navigation)
+  const handleAdminAction = (effect: 'navigateAdmin' | 'assignManual' | 'assignAuto', target?: AssignTarget) => {
+    if (effect === 'navigateAdmin') { setAdminTab('members'); goToRoles(topPage); return; }
+    if (!target) return;
+    setAdminTab('members');   // Manage Roles lives on the Members tab
+    setAssignReq({ email: target.email, roleIds: target.roleIds, mode: effect === 'assignAuto' ? 'auto' : 'manual', ver: Date.now() });
+  };
+  const handleConsolidateComplete = (mode: 'manual' | 'auto') => { setConsolidateDone({ mode, ver: Date.now() }); };
+
+  // One stable element (same key) so the conversation survives navigation between the dashboard and Admin Console.
+  const chatPanel = (
+    <AIChatPanel
+        key="ai-chat"
+        open={chatOpen}
+        onClose={() => setChatOpen(false)}
+        initialPrompt={chatInitialPrompt}
+        onInitialPromptConsumed={() => setChatInitialPrompt(null)}
+        onEditPolicy={openPolicyEdit}
+        onPreviewPolicy={openPolicyPreview}
+        onConsolidate={handleConsolidate}
+        onNavigateWhitelist={openWhitelist}
+        consolidateDoneVer={consolidateDone?.ver}
+        onAdminAction={handleAdminAction}
+        assignDoneVer={assignDoneVer}
+        members={membersRoles.members}
+        inAdminConsole={topPage === 'roles'}
+      />
+  );
 
   if (topPage === 'flow') return <FlowPage />;
   if (topPage === 'kyb') return <KYBFlow />;
   if (topPage === 'kyc') return <KYCFlow initialScreen={getInitialKYCScreen()} />;
   if (topPage === 'trade') return (
+    <>
     <div className="app">
       <Sidebar activeItem="trade" onSearchOpen={() => setSearchOpen(true)} onNavigate={(item) => { if (item === 'home') navigateTo('dashboard'); if (item === 'trade') navigateTo('trade'); }} />
-      <div className="workspace" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--color-text-muted)', fontSize: 14 }}>
-        Advanced Trading — coming soon
+      <div className="workspace" style={{ display: 'flex', flexDirection: 'column' }}>
+        <Topbar isLight={isLight} onThemeToggle={toggle} onChatOpen={() => setChatOpen(true)} />
+        <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--color-text-muted)', fontSize: 14 }}>
+          Advanced Trading — coming soon
+        </div>
+      </div>
+      <SearchPopover open={searchOpen} onClose={() => setSearchOpen(false)} onOpenChat={openChatWithPrompt} />
+    </div>
+    {chatPanel}
+    </>
+  );
+  if (topPage === 'wallets' || topPage === 'link-accounts') return (
+    <div className="app">
+      <Sidebar
+        activeItem="home"
+        onSearchOpen={() => setSearchOpen(true)}
+        onNavigate={(item) => { if (item === 'home') navigateTo('dashboard'); if (item === 'trade') navigateTo('trade'); }}
+        onNavigateSecurity={(sub) => { if (sub === 'roles') { goToRoles('dashboard'); } else if (sub === 'policies') { navigateTo('policies'); } else if (sub === 'destinations') { navigateTo('destinations'); } else { navigateTo('dashboard'); } }}
+      />
+      <div className="workspace">
+        <HoldingsPage kind={topPage} isLight={isLight} onThemeToggle={toggle} onChatOpen={() => setChatOpen(true)} />
       </div>
       <SearchPopover open={searchOpen} onClose={() => setSearchOpen(false)} onOpenChat={openChatWithPrompt} />
     </div>
   );
   if (topPage === 'destinations') return (
+    <>
     <div className="app">
       <Sidebar
         activeItem="security"
         activeSecurity="destinations"
         onSearchOpen={() => setSearchOpen(true)}
         onNavigate={(item) => { if (item === 'home') navigateTo('dashboard'); if (item === 'trade') navigateTo('trade'); }}
-        onNavigateSecurity={(sub) => { if (sub === 'roles') { goToRoles('destinations'); } else if (sub !== 'destinations') { navigateTo('dashboard'); } }}
+        onNavigateSecurity={(sub) => { if (sub === 'roles') { goToRoles('destinations'); } else if (sub === 'policies') { navigateTo('policies'); } else if (sub !== 'destinations') { navigateTo('dashboard'); } }}
       />
       <div className="workspace">
-        <DestinationsPage isLight={isLight} onThemeToggle={toggle} />
+        <DestinationsPage isLight={isLight} onThemeToggle={toggle} onChatOpen={() => setChatOpen(true)} consolidate={consolidateReq} onConsolidateComplete={handleConsolidateComplete} />
       </div>
       <SearchPopover open={searchOpen} onClose={() => setSearchOpen(false)} onOpenChat={openChatWithPrompt} />
     </div>
+    {chatPanel}
+    </>
+  );
+  if (topPage === 'policies') return (
+    <>
+    <div className="app">
+      <Sidebar
+        activeItem="security"
+        activeSecurity="policies"
+        onSearchOpen={() => setSearchOpen(true)}
+        onNavigate={(item) => { if (item === 'home') navigateTo('dashboard'); if (item === 'trade') navigateTo('trade'); }}
+        onNavigateSecurity={(sub) => { if (sub === 'roles') { goToRoles('policies'); } else if (sub === 'destinations') { navigateTo('destinations'); } else if (sub !== 'policies') { navigateTo('dashboard'); } }}
+      />
+      <div className="workspace">
+        {policyConcept === 'near'
+          ? <PoliciesPage isLight={isLight} onThemeToggle={toggle} onChatOpen={() => setChatOpen(true)} />
+          : <SecurityCenterPage isLight={isLight} onThemeToggle={toggle} membersApi={membersRoles} onChatOpen={() => setChatOpen(true)} />}
+      </div>
+      <PolicyConceptSwitcher concept={policyConcept} onConceptChange={setPolicyConcept} />
+      <SearchPopover open={searchOpen} onClose={() => setSearchOpen(false)} onOpenChat={openChatWithPrompt} />
+    </div>
+    {chatPanel}
+    </>
   );
   if (topPage === 'screening') return (
+    <>
     <div className="app">
       <Sidebar
         activeItem="security"
         activeSecurity="screening"
         onSearchOpen={() => setSearchOpen(true)}
         onNavigate={(item) => { if (item === 'home') navigateTo('dashboard'); if (item === 'trade') navigateTo('trade'); }}
-        onNavigateSecurity={(sub) => { if (sub === 'destinations') { navigateTo('destinations'); } else if (sub === 'roles') { goToRoles('screening'); } else if (sub !== 'screening') { navigateTo('dashboard'); } }}
+        onNavigateSecurity={(sub) => { if (sub === 'roles') { goToRoles('screening'); } else if (sub === 'destinations') { navigateTo('destinations'); } else if (sub === 'policies') { navigateTo('policies'); } else if (sub !== 'screening') { navigateTo('dashboard'); } }}
       />
       <div className="workspace">
         <ScreeningConfigPage isLight={isLight} onThemeToggle={toggle} />
       </div>
       <SearchPopover open={searchOpen} onClose={() => setSearchOpen(false)} onOpenChat={openChatWithPrompt} />
     </div>
+    {chatPanel}
+    </>
   );
   if (topPage === 'roles') {
     if (inviteOpen) {
@@ -288,10 +395,12 @@ export default function App() {
       );
     }
     return (
+      <>
       <div className="app">
         <Sidebar
           variant="admin"
-          activeAdmin="members"
+          activeAdmin={adminTab}
+          onNavigateAdmin={setAdminTab}
           onSearchOpen={() => setSearchOpen(true)}
           onReturnToEnterprise={() => navigateTo(rolesReturn)}
         />
@@ -301,10 +410,16 @@ export default function App() {
             onThemeToggle={toggle}
             api={membersRoles}
             onInviteMember={() => setInviteOpen(true)}
+            tab={adminTab}
+            onChatOpen={() => setChatOpen(true)}
+            assign={assignReq}
+            onAssignComplete={() => setAssignDoneVer(Date.now())}
           />
         </div>
         <SearchPopover open={searchOpen} onClose={() => setSearchOpen(false)} onOpenChat={openChatWithPrompt} />
       </div>
+      {chatPanel}
+      </>
     );
   }
 
@@ -319,13 +434,14 @@ export default function App() {
           onNavigateSecurity={(sub) => {
             if (sub === 'destinations') { navigateTo('destinations'); }
             else if (sub === 'screening') { navigateTo('screening'); }
+            else if (sub === 'policies') { navigateTo('policies'); }
             else if (sub === 'roles') { goToRoles('dashboard'); }
             else setSecurityPage(sub);
           }}
         />
         <div className="workspace">
           {securityPage === 'destinations' ? (
-            <DestinationsPage isLight={isLight} onThemeToggle={toggle} />
+            <DestinationsPage isLight={isLight} onThemeToggle={toggle} onChatOpen={() => setChatOpen(true)} consolidate={consolidateReq} onConsolidateComplete={handleConsolidateComplete} />
           ) : (
             <Dashboard
               isLight={isLight}
@@ -335,6 +451,8 @@ export default function App() {
               doneTasks={done}
               allDone={allDone}
               onGsLaunch={handleGsLaunch}
+              gsDismissed={gsDismissed}
+              onGsDismiss={() => setGsDismissed(true)}
               onOrderPlaced={(msg) => snackRef.current?.show(msg, false, undefined, {
                 label: 'View Advanced Trading',
                 onClick: () => navigateTo('trade'),
@@ -383,6 +501,13 @@ export default function App() {
         }}
       />
 
+      <PolicyDrawer
+        open={drawerOpen}
+        policy={drawerPolicy}
+        entry={drawerEntry}
+        onClose={() => setDrawerOpen(false)}
+      />
+
       <GoAccountPage
         open={goAccountOpen}
         depositedAmount={goAccountDepositAmt}
@@ -392,16 +517,11 @@ export default function App() {
         onCalloutPolicies={handleCalloutPolicies}
       />
 
-      <AIChatPanel
-        open={chatOpen}
-        onClose={() => setChatOpen(false)}
-        initialPrompt={chatInitialPrompt}
-        onInitialPromptConsumed={() => setChatInitialPrompt(null)}
-      />
+      {chatPanel}
       <SearchPopover open={searchOpen} onClose={() => setSearchOpen(false)} onOpenChat={openChatWithPrompt} />
 
       <Snackbar ref={snackRef} onBackToDashboard={handleBackToDashboard} />
-      <RoleSwitcher roles={roles} onChange={setRoles} enterpriseState={enterpriseState} onEnterpriseStateChange={setEnterpriseState} />
+      {!gsDismissed && <RoleSwitcher roles={roles} onChange={setRoles} enterpriseState={enterpriseState} onEnterpriseStateChange={setEnterpriseState} />}
     </>
   );
 }
