@@ -300,7 +300,12 @@ export default function App() {
   if (topPage === 'trade') return (
     <>
     <div className="app">
-      <Sidebar activeItem="trade" onSearchOpen={() => setSearchOpen(true)} onNavigate={(item) => { if (item === 'home') navigateTo('dashboard'); if (item === 'trade') navigateTo('trade'); }} />
+      <Sidebar
+        activeItem="trade"
+        onSearchOpen={() => setSearchOpen(true)}
+        onNavigate={(item) => { if (item === 'home') navigateTo('dashboard'); if (item === 'trade') navigateTo('trade'); }}
+        onNavigateSecurity={(sub) => { if (sub === 'roles') { goToRoles('trade'); } else if (sub === 'policies') { navigateTo('policies'); } else if (sub === 'destinations') { navigateTo('destinations'); } else if (sub === 'screening') { navigateTo('screening'); } else { navigateTo('dashboard'); } }}
+      />
       <div className="workspace" style={{ display: 'flex', flexDirection: 'column' }}>
         <Topbar isLight={isLight} onThemeToggle={toggle} onChatOpen={() => setChatOpen(true)} />
         <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--color-text-muted)', fontSize: 14 }}>
@@ -318,7 +323,7 @@ export default function App() {
         activeItem="home"
         onSearchOpen={() => setSearchOpen(true)}
         onNavigate={(item) => { if (item === 'home') navigateTo('dashboard'); if (item === 'trade') navigateTo('trade'); }}
-        onNavigateSecurity={(sub) => { if (sub === 'roles') { goToRoles('dashboard'); } else if (sub === 'policies') { navigateTo('policies'); } else if (sub === 'destinations') { navigateTo('destinations'); } else { navigateTo('dashboard'); } }}
+        onNavigateSecurity={(sub) => { if (sub === 'roles') { goToRoles('dashboard'); } else if (sub === 'policies') { navigateTo('policies'); } else if (sub === 'destinations') { navigateTo('destinations'); } else if (sub === 'screening') { navigateTo('screening'); } else { navigateTo('dashboard'); } }}
       />
       <div className="workspace">
         <HoldingsPage kind={topPage} isLight={isLight} onThemeToggle={toggle} onChatOpen={() => setChatOpen(true)} />
@@ -334,7 +339,7 @@ export default function App() {
         activeSecurity="destinations"
         onSearchOpen={() => setSearchOpen(true)}
         onNavigate={(item) => { if (item === 'home') navigateTo('dashboard'); if (item === 'trade') navigateTo('trade'); }}
-        onNavigateSecurity={(sub) => { if (sub === 'roles') { goToRoles('destinations'); } else if (sub === 'policies') { navigateTo('policies'); } else if (sub !== 'destinations') { navigateTo('dashboard'); } }}
+        onNavigateSecurity={(sub) => { if (sub === 'roles') { goToRoles('destinations'); } else if (sub === 'policies') { navigateTo('policies'); } else if (sub === 'screening') { navigateTo('screening'); } else if (sub !== 'destinations') { navigateTo('dashboard'); } }}
       />
       <div className="workspace">
         <DestinationsPage isLight={isLight} onThemeToggle={toggle} onChatOpen={() => setChatOpen(true)} consolidate={consolidateReq} onConsolidateComplete={handleConsolidateComplete} />
@@ -352,7 +357,7 @@ export default function App() {
         activeSecurity="policies"
         onSearchOpen={() => setSearchOpen(true)}
         onNavigate={(item) => { if (item === 'home') navigateTo('dashboard'); if (item === 'trade') navigateTo('trade'); }}
-        onNavigateSecurity={(sub) => { if (sub === 'roles') { goToRoles('policies'); } else if (sub === 'destinations') { navigateTo('destinations'); } else if (sub !== 'policies') { navigateTo('dashboard'); } }}
+        onNavigateSecurity={(sub) => { if (sub === 'roles') { goToRoles('policies'); } else if (sub === 'destinations') { navigateTo('destinations'); } else if (sub === 'screening') { navigateTo('screening'); } else if (sub !== 'policies') { navigateTo('dashboard'); } }}
       />
       <div className="workspace">
         {policyConcept === 'near'
