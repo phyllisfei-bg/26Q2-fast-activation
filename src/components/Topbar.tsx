@@ -1,13 +1,12 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { AiShield } from './AiShield';
-import { useNavVersion } from '../hooks/useNavVersion';
 
 const mi = (p: React.ReactNode) => (
   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{p}</svg>
 );
 
-/** User menu for the new nav: account links, appearance toggle, view switch, log out. */
-const UserMenu: React.FC<{ isLight: boolean; onThemeToggle: () => void; showRoles: boolean }> = ({ isLight, onThemeToggle, showRoles }) => {
+/** User menu (same in both nav versions): account links, appearance toggle, view switch, log out. */
+const UserMenu: React.FC<{ isLight: boolean; onThemeToggle: () => void }> = ({ isLight, onThemeToggle }) => {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -36,10 +35,8 @@ const UserMenu: React.FC<{ isLight: boolean; onThemeToggle: () => void; showRole
             <div className="user-menu-email">qa@bitgo.com</div>
           </div>
           <div className="user-menu-divider" />
-          {showRoles && (
-            <Item label="Roles & Permissions" onClick={() => { window.location.hash = 'roles'; }}
+          <Item label="Roles & Permissions" onClick={() => { window.location.hash = 'roles'; }}
             icon={mi(<><rect x="4" y="2" width="16" height="20" rx="2" /><path d="M9 22v-4h6v4" /><path d="M8 6h.01M12 6h.01M16 6h.01M8 10h.01M12 10h.01M16 10h.01M8 14h.01M12 14h.01M16 14h.01" /></>)} />
-          )}
           <Item label="CaaS Dashboard" icon={mi(<><rect x="3" y="3" width="18" height="18" rx="4" /><line x1="7" y1="9" x2="17" y2="9" /><line x1="7" y1="13" x2="17" y2="13" /><line x1="7" y1="17" x2="13" y2="17" /></>)} />
           <Item label="Issuer Console" icon={mi(<><circle cx="12" cy="12" r="9" /><path d="M12 8v8M8 12h8" /></>)} />
           <div className="user-menu-divider" />
@@ -66,7 +63,6 @@ interface TopbarProps {
 }
 
 export const Topbar: React.FC<TopbarProps> = ({ isLight, onThemeToggle, onChatOpen, admin }) => {
-  const newNav = useNavVersion() === 'new';
   return (
   <header className="topbar">
     <div className="topbar-enterprise">
@@ -135,7 +131,7 @@ export const Topbar: React.FC<TopbarProps> = ({ isLight, onThemeToggle, onChatOp
       <AiShield size={20} />
     </button>
 
-    {!admin ? <UserMenu isLight={isLight} onThemeToggle={onThemeToggle} showRoles={newNav} /> : (
+    {!admin ? <UserMenu isLight={isLight} onThemeToggle={onThemeToggle} /> : (
       <button className="topbar-profile-btn" title="Profile">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
         <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
