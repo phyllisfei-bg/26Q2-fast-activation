@@ -17,6 +17,7 @@ const ICONS = {
   more: ic(<><circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /></>),
   policy: ic(<><rect x="5" y="2" width="14" height="20" rx="2" /><line x1="9" y1="7" x2="15" y2="7" /><line x1="9" y1="11" x2="15" y2="11" /><line x1="9" y1="15" x2="12" y2="15" /></>),
   whitelist: ic(<><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0z" /><circle cx="12" cy="10" r="3" /></>),
+  screening: ic(<><path d="M11 20s7-3.5 7-8.75V6l-7-2.6L4 6v5.25C4 16.5 11 20 11 20z" /><circle cx="15.5" cy="14.5" r="3.5" /><line x1="18" y1="17" x2="21" y2="20" /></>),
   activity: ic(<><circle cx="12" cy="12" r="9" /><polyline points="12 7 12 12 15 14" /></>),
   mint: ic(<><circle cx="12" cy="12" r="9" /><path d="M12 8v8M8 12h8" /></>),
   defi: ic(<><path d="M12 2 2 7l10 5 10-5z" /><path d="m2 17 10 5 10-5" /><path d="m2 12 10 5 10-5" /></>),
@@ -37,7 +38,7 @@ const Chevron: React.FC = () => (
 );
 
 /* ── pinnable destinations ─────────────────────────────────────────── */
-type LeafId = 'home' | 'trade' | 'stake' | 'go-network' | 'policies' | 'whitelist' | 'activity-log' | 'reports' | 'mint' | 'defi' | 'borrow' | 'lend';
+type LeafId = 'home' | 'trade' | 'stake' | 'go-network' | 'policies' | 'whitelist' | 'screening' | 'activity-log' | 'reports' | 'mint' | 'defi' | 'borrow' | 'lend';
 interface Leaf { id: LeafId; label: string; icon: React.ReactNode; }
 
 const LEAVES: Record<LeafId, Leaf> = {
@@ -47,6 +48,7 @@ const LEAVES: Record<LeafId, Leaf> = {
   'go-network': { id: 'go-network', label: 'Go Network', icon: ICONS.goNetwork },
   policies: { id: 'policies', label: 'Policies', icon: ICONS.policy },
   whitelist: { id: 'whitelist', label: 'Whitelist Destinations', icon: ICONS.whitelist },
+  screening: { id: 'screening', label: 'KYT Screening', icon: ICONS.screening },
   'activity-log': { id: 'activity-log', label: 'Activity Log', icon: ICONS.activity },
   reports: { id: 'reports', label: 'Reports', icon: ICONS.reports },
   mint: { id: 'mint', label: 'Mint', icon: ICONS.mint },
@@ -59,7 +61,7 @@ const ICONS_LG: Partial<Record<LeafId, React.ReactNode>> = Object.fromEntries(
     ? React.cloneElement(LEAVES[id].icon as React.ReactElement<{ width: number; height: number }>, { width: 18, height: 18 }) : null]),
 );
 const TOP: LeafId[] = ['home', 'trade', 'stake', 'go-network'];
-const SECURITY: LeafId[] = ['policies', 'whitelist', 'activity-log'];
+const SECURITY: LeafId[] = ['policies', 'whitelist', 'screening', 'activity-log'];
 const MORE: LeafId[] = ['mint', 'defi', 'borrow', 'lend'];
 
 const PIN_KEY = 'fa-nav-pins';
@@ -111,12 +113,14 @@ export const SidebarV2: React.FC<SidebarProps> = ({
     (id === 'trade' && activeItem === 'trade') ||
     (id === 'policies' && activeItem === 'security' && activeSecurity === 'policies') ||
     (id === 'whitelist' && activeItem === 'security' && activeSecurity === 'destinations') ||
+    (id === 'screening' && activeItem === 'security' && activeSecurity === 'screening') ||
     (id === 'activity-log' && activeItem === 'security' && activeSecurity === 'activity-log');
 
   const go = (id: LeafId) => {
     if (id === 'home' || id === 'trade') onNavigate?.(id);
     else if (id === 'policies') onNavigateSecurity?.('policies');
     else if (id === 'whitelist') onNavigateSecurity?.('destinations' as SecuritySubPage);
+    else if (id === 'screening') onNavigateSecurity?.('screening');
     else if (id === 'activity-log') onNavigateSecurity?.('activity-log');
     // Stake, Go Network, Reports, Mint, DeFi, Borrow, Lend — no prototype pages yet
   };
