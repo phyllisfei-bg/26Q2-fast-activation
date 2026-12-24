@@ -27,6 +27,7 @@ Full doc index, spec template and glossary: [`docs/README.md`](./docs/README.md)
 
 - All UI supports light and dark mode via CSS tokens — never hardcode colors; use `var(--token)`. Tokens: `--color-primary` `--color-level1/2/3/4` `--color-text` `--color-text-secondary` `--color-text-muted` `--color-border` `--color-border-strong` `--brand-500` `--brand-700` `--brand-a100` `--brand-a200`
 - Styling: Tailwind utility classes in JSX; avoid new CSS classes unless for animations
+- All pages share the same content padding so headers align: `px-7` on the scrolling content wrapper (copy it from an existing page), content fills the pane width, no `mx-auto` centering or max-width on the page
 - Always handle empty, loading and error states — no raw spinners or blank panels
 - Non-blocking confirmations use the Snackbar (`src/components/Snackbar.tsx`), never blocking modals
 - Destructive or irreversible actions use confirmation patterns or animations that signal finality
@@ -85,7 +86,7 @@ Open http://localhost:5173
 - **Add a new page**: add under `src/pages/`, add hash case to `getTopPage()` in `App.tsx`
 - **Styling**: use Tailwind utility classes in JSX; use `var(--token)` for design tokens; avoid new CSS classes unless for animations
 - Keep each feature's spec in `docs/<project>/` current
-- After making changes: `git add -A && git commit -m "..." && git push`
+- Ship through pull requests: commit on a feature branch, push it and open a PR into `main`. Never commit or push to `main` directly, even for quick fixes (a push to `main` deploys the live site)
 
 ## GitHub + deployment
 
