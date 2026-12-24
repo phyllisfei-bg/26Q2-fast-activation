@@ -403,3 +403,25 @@ For organic super users, the card prioritizes guiding them through the verificat
 | Individual | `organic` | `false` | Not required | Required, incomplete | `completeKYC`, `fundGoAccount`, `firstTrade` |
 
 </details>
+
+---
+
+## Appendix A — Spec ↔ prototype alignment
+
+Observed in the prototype code (`src/types/index.ts` `ALL_GS_TASKS`, `src/App.tsx` action handler). Not part of the algorithm; recorded so the spec and the code can be reconciled.
+
+**Legacy action IDs still in the catalog** (kept for compatibility; not produced by the aggregation algorithm): `deposit`, `transact`, `goAccount`, `firstPolicy`, `staking`, `invite`, `gsCompliance`, `gsReporting`, `gsVerify`, `gsTrading`, `gsUnderstandTasks`, `gsUnderstandPolicies`, `gsInitiateTransaction`, `gsUnderstandStaking`, `gsLearnDeposit`, `gsTryReports`. `gsStartFirstTrade` is shared by wallet admin / spender.
+
+**Handler behavior in `App.tsx`:**
+- `fundGoAccount`, `deposit`, `transact` → open the deposit flow (cash tab); a completed deposit marks `fundGoAccount`, `deposit` and `transact` done.
+- `firstTrade`, `goAccount` → highlight the Trade panel.
+- `createWallet` → wallet creation flow.
+- `gsInitiateTransaction`, `invite`, `gsVerify` → snackbar only ("coming soon").
+- `firstPolicy` → handler commented out (legacy `PolicyModal` flow, not in spec).
+- Explore-type actions (`gsLearnDeposit`, `gsTryReports`, …) show an informational snackbar instead of launching a flow.
+
+**Differences between this spec and the code (to reconcile):**
+- `exploreControls` (3.1) has no entry in the prototype's action catalog.
+- The prototype has `viewUMSTasks` (explore type), which this spec does not list; the spec's `understandTasksApprovals` covers the UMS tasks page.
+- `viewEnterprisesWallets` is archived in the spec but still present in the catalog.
+
