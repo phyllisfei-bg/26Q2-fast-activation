@@ -1,37 +1,26 @@
-# BitGo Fast Activation — 26Q2 Prototype
+# BitGo Prototypes — 26Q2
 
 > ⚠️ **Prototype only.** Not built with Storybook components, not strictly following the Kintsugi design system, and may not reflect the latest product. Refer to the design files and BitGo app for current state.
 
-A React prototype for the Q2 2026 Fast Activation initiative.
+React + Vite prototypes for several BitGo product projects in one app. They share the app shell (side nav, top bar, AI assistant), design tokens and hash-based routing, so each project can be opened by URL. The repo is named after its first project, **Fast Activation**.
 
 ---
 
-## Project Context
+## Projects
 
-Fast Activation (FA) gets businesses and their users through compliance verification and into their first meaningful platform actions as quickly as possible. The prototype covers three sequential stages:
+Each project has a standalone spec in `docs/`.
 
-1. **KYB** — entity-level compliance (business verification)
-2. **KYC** — individual user verification + goal setting
-3. **Dashboard** — role-based getting-started experience with priority actions
+| Project | What it is | Live | Spec |
+|---|---|---|---|
+| **Fast Activation** | Gets new businesses through KYB → KYC → a role-based dashboard and to their first deposit, wallet and trade | [Dashboard](https://phyllisfei-bg.github.io/26Q2-fast-activation/) · [KYB](https://phyllisfei-bg.github.io/26Q2-fast-activation/#kyb) · [KYC](https://phyllisfei-bg.github.io/26Q2-fast-activation/#kyc) · [Flow](https://phyllisfei-bg.github.io/26Q2-fast-activation/#flow) · [Trade](https://phyllisfei-bg.github.io/26Q2-fast-activation/#trade) | [overview](./docs/fast-activation/overview.md), [Get Started logic](./docs/fast-activation/get-started-aggregation-spec.md) |
+| **AI assistant** (BitGo Assist) | Chat panel and ⌘K search that overlay every page and can act on the app | any page (chat icon) | [spec](./docs/ai-chat/AI-chat-spec.md) |
+| **Policies & Security Center** | Sentence-based policies and a Security Center concept | [#policies](https://phyllisfei-bg.github.io/26Q2-fast-activation/#policies) | [spec](./docs/security/policies-security-center-spec.md) |
+| **Whitelist Destinations** | Withdrawal address allowlist, scopes, label consolidation | [#destinations](https://phyllisfei-bg.github.io/26Q2-fast-activation/#destinations) | [spec](./docs/security/whitelist-destinations-spec.md) |
+| **KYT Screening** | Provider, global triggers and exceptions configuration | [#screening](https://phyllisfei-bg.github.io/26Q2-fast-activation/#screening) | [spec](./docs/security/kyt-screening-spec.md) |
+| **Admin Console** | Members & roles management | [#roles](https://phyllisfei-bg.github.io/26Q2-fast-activation/#roles) | [spec](./docs/admin/members-roles-spec.md) |
+| **Side nav & Home holdings** | Togglable redesigned side nav; wallets and link-accounts overview | [#wallets](https://phyllisfei-bg.github.io/26Q2-fast-activation/#wallets) · [#link-accounts](https://phyllisfei-bg.github.io/26Q2-fast-activation/#link-accounts) | [spec](./docs/navigation/side-nav-holdings-spec.md) |
 
----
-
-## Project Goal
-
-- **Bring more users in as early as possible** — reduce friction in the onboarding funnel so users reach the platform faster
-- **Encourage first deposit as soon as we can** — surface deposit entry points early and prominently; every workflow should create a natural path to funding
-- **Help users complete first-class actions more easily** — wallet creation, trading, and policy setup should feel guided and achievable, not intimidating
-- **Educate users about our products** — use callouts, For You recommendations, and contextual nudges to help users discover features relevant to their goals
-
----
-
-## Design Goals
-
-- **Reduce time-to-value** — get users to their first meaningful action (wallet creation, trading, staking) as fast as possible after signup
-- **Role-appropriate experience** — surface the right priorities per user type from day one; avoid overwhelming new users with everything at once
-- **Progressive disclosure** — show complexity only when needed; walkthrough stepper and callouts reveal guidance in-context
-- **Trust through clarity** — compliance flows (KYB/KYC) should feel structured and credible, not bureaucratic; every step has a clear purpose
-- **Consistency with BitGo platform** — built on the Kintsugi design system with full dark/light mode support
+Prototype-only controls (Role Switcher, Policy Concept Switcher, Nav Version Toggle) float over the UI to switch scenarios; they are not product features.
 
 ---
 
@@ -40,17 +29,7 @@ Fast Activation (FA) gets businesses and their users through compliance verifica
 - React 19, TypeScript, Vite
 - Tailwind CSS v3 (inline PostCSS config)
 - CSS design tokens (`src/styles/tokens.css`) with dark/light mode support
-
----
-
-## Live demo
-
-| Page | URL |
-|---|---|
-| Flow Overview | [phyllisfei-bg.github.io/26Q2-fast-activation/#flow](https://phyllisfei-bg.github.io/26Q2-fast-activation/#flow) |
-| KYB Flow | [phyllisfei-bg.github.io/26Q2-fast-activation/#kyb](https://phyllisfei-bg.github.io/26Q2-fast-activation/#kyb) |
-| KYC Flow | [phyllisfei-bg.github.io/26Q2-fast-activation/#kyc](https://phyllisfei-bg.github.io/26Q2-fast-activation/#kyc) |
-| Dashboard | [phyllisfei-bg.github.io/26Q2-fast-activation/](https://phyllisfei-bg.github.io/26Q2-fast-activation/) |
+- Hash-based routing (no React Router)
 
 ---
 
@@ -63,54 +42,19 @@ npm run dev
 
 Open [http://localhost:5173](http://localhost:5173).
 
----
-
-## Pages & Flows
-
-### Pages
-
-| Route | Page | Description |
-|---|---|---|
-| `/#flow` | Flow Overview | Flowchart linking all stages of the activation journey |
-| `/#kyb` | KYB Flow | Business / entity verification (multi-step) |
-| `/#kyc` | KYC Flow | Individual user verification |
-| `/` | Dashboard | Getting started actions, For You recommendations, portfolio, balances |
-
-### Flows (launched from Dashboard)
-
-Flows are launched contextually based on the user's role and Get Started action set. See [`get-started-aggregation-spec.md`](./get-started-aggregation-spec.md) for how actions map to roles.
+Deploys to GitHub Pages on push to `main` via `.github/workflows/deploy.yml`.
 
 ---
 
-## File Map
+## Repo layout
 
 | Path | Description |
 |---|---|
-| `CLAUDE.md` | Project context and conventions for working with Claude |
-| `get-started-aggregation-spec.md` | Get Started role-based aggregation logic — canonical spec for action selection algorithm |
-| `src/pages/Dashboard.tsx` | Main dashboard |
-| `src/pages/WalletDetailPage.tsx` | Wallet detail view |
-| `src/flows/KYBFlow.tsx` | Business verification flow |
-| `src/flows/KYCFlow.tsx` | Individual user verification flow |
-| `src/flows/WalletCreationFlow.tsx` | Create wallet modal |
-| `src/flows/DepositModal.tsx` | Deposit flow modal |
-| `src/flows/PolicyModal.tsx` | Policy builder modal |
-| `src/flows/WalkthroughStepper.tsx` | In-context walkthrough stepper |
-| `src/components/` | Sidebar, Topbar, GetStarted, ForYou, Balances, Portfolio, TradeCard, Snackbar |
-| `src/styles/tokens.css` | CSS custom properties (design tokens) |
-| `src/styles/globals.css` | Global styles and animations |
+| `src/pages/` | One file per route |
+| `src/flows/` | Multi-step flows and modals |
+| `src/components/` | Shared UI and feature folders (`holdings/`, `policies/`, `membersRoles/`) |
+| `src/hooks/`, `src/types/` | State hooks; shared types and sample data |
+| `src/styles/` | Design tokens and global styles |
+| `docs/<project>/` | Standalone spec per project |
+| `CLAUDE.md`, `.claude/rules/` | Conventions for working with Claude (repo-wide and per-project) |
 | `archive/` | Original HTML prototypes — reference only |
-
----
-
-## Out of scope — Whitelist Destinations
-
-> This prototype is included in the same repo but is outside the Fast Activation project scope.
-
-**What it is:** A security management feature for whitelisting withdrawal addresses — includes address allowlist, scope management, label consolidation flow, and approval workflows.
-
-| Route | URL |
-|---|---|
-| `/#destinations` | [phyllisfei-bg.github.io/26Q2-fast-activation/#destinations](https://phyllisfei-bg.github.io/26Q2-fast-activation/#destinations) |
-
-Source: `src/pages/DestinationsPage.tsx`
